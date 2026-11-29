@@ -9,7 +9,7 @@
   - **Google Gemini** (Native API, default: `gemini-3.5-flash-lite`)
   - **OpenAI-Compatible** (OpenAI, DeepSeek, Ollama, etc., default: `gpt-6-luna`)
 - **Tone Presets & Custom Persona**: Choose from *Native & Natural*, *Pedantic & Scholarly*, *Aloof & Minimalist*, *Street Slang*, *Dry & Sarcastic*, *Crisp Professional*, or define your own *Custom Persona* prompt.
-- **Target Languages**: `English`, `日本語`, `简体中文`, `繁體中文`, `Español`, `Français`, `Deutsch`, `한국어`.
+- **Target Languages** — Choose from the 48 languages shared by Cohere Command A+ and Gemini text models. [Cohere Command A+ languages](https://docs.cohere.com/v2/changelog/command-a-plus-05-2026) · [Gemini language support](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/google-models#language-support)
 - **Keyboard Workflow**: Press `Option+J` (macOS) or `Alt+J` (Windows/Linux) to rewrite in place. Enable **Polish with Enter** if you also want `Enter` to send the draft to your AI provider for polishing. With the option off, `Enter` works as usual on the site.
 
 ## Installation

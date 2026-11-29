@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.1.10
+// @version      0.2.0
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -71,6 +71,7 @@
     }
   };
 
+  // Shared by Command A+ and Gemini text models. Keep both Chinese script options.
   const TARGET_LANGUAGES = [
     'English',
     '日本語',
@@ -79,7 +80,48 @@
     'Español',
     'Français',
     'Deutsch',
-    '한국어'
+    '한국어',
+    'Arabic',
+    'Bengali',
+    'Bulgarian',
+    'Catalan',
+    'Croatian',
+    'Czech',
+    'Danish',
+    'Dutch',
+    'Estonian',
+    'Filipino (Tagalog)',
+    'Finnish',
+    'Greek',
+    'Hebrew',
+    'Hindi',
+    'Hungarian',
+    'Icelandic',
+    'Indonesian',
+    'Irish',
+    'Italian',
+    'Latvian',
+    'Lithuanian',
+    'Malay',
+    'Maltese',
+    'Norwegian',
+    'Persian',
+    'Polish',
+    'Portuguese',
+    'Punjabi',
+    'Romanian',
+    'Russian',
+    'Serbian',
+    'Slovak',
+    'Slovenian',
+    'Swedish',
+    'Tamil',
+    'Telugu',
+    'Thai',
+    'Turkish',
+    'Ukrainian',
+    'Urdu',
+    'Vietnamese'
   ];
 
   // ==================== Cross-Extension Storage Wrapper ====================
