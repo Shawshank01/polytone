@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.1.9
+// @version      0.1.10
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -460,12 +460,22 @@
       pointer-events: none !important;
     }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
-    .pill {
+    .dock {
       position: fixed;
+      inset: auto clamp(8px, 4vw, 24px) 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      direction: ltr;
+      gap: 8px;
+    }
+    .pill {
+      position: relative;
       display: none;
       align-items: center;
       flex-wrap: wrap;
-      max-width: calc(100vw - 16px);
+      width: max-content;
+      max-width: 100%;
       gap: 4px;
       padding: 4px 6px;
       background: rgba(24, 24, 27, 0.92);
@@ -481,6 +491,10 @@
       touch-action: none;
     }
     .pill.visible { display: flex; }
+    .pill.custom-position {
+      position: fixed;
+      max-width: calc(100vw - 16px);
+    }
     .pill.dragging {
       cursor: grabbing;
     }
@@ -570,9 +584,6 @@
       background: rgba(255, 255, 255, 0.16);
     }
     .toast {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
       background: #18181b;
       color: #fff;
       padding: 10px 14px;
@@ -582,10 +593,9 @@
       box-shadow: 0 10px 25px rgba(0,0,0,0.35);
       pointer-events: auto;
       display: none;
-      max-width: min(340px, calc(100vw - 48px));
+      max-width: min(340px, 100%);
       line-height: 1.4;
       overflow-wrap: anywhere;
-      z-index: 1;
     }
     .modal-backdrop {
       position: fixed;
@@ -707,18 +717,20 @@
   }
 
   shadow.append(
-    uiElement('div', { class: 'pill', id: 'pill' },
-      uiElement('span', { class: 'drag-handle', id: 'drag-handle', title: 'Drag to move (double-click to reset)' }, '⠿'),
-      quickPicker('quick-lang', 'Target language'),
-      uiElement('div', { class: 'divider' }),
-      quickPicker('quick-tone', 'Preset tone'),
-      uiElement('button', { class: 'btn-run', id: 'btn-run', type: 'button', title: 'Transform & Polish (Option+J / Alt+J)' }, '✨ Polish'),
-      uiElement('button', { id: 'btn-undo', type: 'button', title: 'Undo & Restore Original', 'aria-label': 'Undo & Restore Original' },
-        uiElement('span', { class: 'undo-icon', 'aria-hidden': 'true' }, '↩︎')
-      ),
-      uiElement('button', { id: 'btn-settings', type: 'button', title: 'API & Advanced Settings' }, '⚙️')
+    uiElement('div', { class: 'dock' },
+      uiElement('div', { class: 'toast', id: 'toast', role: 'status' }),
+      uiElement('div', { class: 'pill', id: 'pill' },
+        uiElement('span', { class: 'drag-handle', id: 'drag-handle', title: 'Drag to move (double-click to reset)' }, '⠿'),
+        quickPicker('quick-lang', 'Target language'),
+        uiElement('div', { class: 'divider' }),
+        quickPicker('quick-tone', 'Preset tone'),
+        uiElement('button', { class: 'btn-run', id: 'btn-run', type: 'button', title: 'Transform & Polish (Option+J / Alt+J)' }, '✨ Polish'),
+        uiElement('button', { id: 'btn-undo', type: 'button', title: 'Undo & Restore Original', 'aria-label': 'Undo & Restore Original' },
+          uiElement('span', { class: 'undo-icon', 'aria-hidden': 'true' }, '↩︎')
+        ),
+        uiElement('button', { id: 'btn-settings', type: 'button', title: 'API & Advanced Settings' }, '⚙️')
+      )
     ),
-    uiElement('div', { class: 'toast', id: 'toast', role: 'status' }),
     uiElement('div', { class: 'modal-backdrop', id: 'modal-backdrop' },
       uiElement('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'settings-title' },
         uiElement('h3', { id: 'settings-title' }, 'AI Translation & Tone Settings'),
@@ -862,6 +874,18 @@
     if (usePopover) host.showPopover();
   }
 
+  function positionDraggedPill(left, top) {
+    pill.classList.add('custom-position');
+    const { width, height } = pill.getBoundingClientRect();
+    const maxLeft = Math.max(8, window.innerWidth - width - 8);
+    const maxTop = Math.max(8, window.innerHeight - height - 8);
+    const nextLeft = Math.min(maxLeft, Math.max(8, left));
+    const nextTop = Math.min(maxTop, Math.max(8, top));
+    pill.style.left = `${nextLeft}px`;
+    pill.style.top = `${nextTop}px`;
+    return { left: nextLeft, top: nextTop };
+  }
+
   function updatePillPosition() {
     if (!activeInput) return;
     if (!activeInput.isConnected || !isEditableElement(activeInput)) {
@@ -876,27 +900,9 @@
     }
     mountToolbar(activeInput);
     pill.classList.add('visible');
-    const pillRect = pill.getBoundingClientRect();
-    const maxLeft = Math.max(8, window.innerWidth - pillRect.width - 8);
-    const maxTop = Math.max(8, window.innerHeight - pillRect.height - 8);
-
-    let top;
-    let left;
     if (customPillPos) {
-      left = Math.min(maxLeft, Math.max(8, customPillPos.left));
-      top = Math.min(maxTop, Math.max(8, customPillPos.top));
-    } else {
-      top = rect.top - pillRect.height - 6;
-      if (top < 8) {
-        const below = rect.bottom + 6;
-        top = below + pillRect.height <= window.innerHeight - 8 ? below : 8;
-      }
-      top = Math.min(maxTop, top);
-      left = Math.min(maxLeft, Math.max(8, rect.right - pillRect.width));
+      positionDraggedPill(customPillPos.left, customPillPos.top);
     }
-
-    pill.style.top = `${top}px`;
-    pill.style.left = `${left}px`;
     positionQuickMenu();
   }
 
@@ -935,15 +941,7 @@
       if (!moved && Math.hypot(dx, dy) < 3) return;
       moved = true;
 
-      const currentRect = pill.getBoundingClientRect();
-      const maxLeft = Math.max(8, window.innerWidth - currentRect.width - 8);
-      const maxTop = Math.max(8, window.innerHeight - currentRect.height - 8);
-      const nextLeft = Math.min(maxLeft, Math.max(8, originLeft + dx));
-      const nextTop = Math.min(maxTop, Math.max(8, originTop + dy));
-
-      customPillPos = { left: nextLeft, top: nextTop };
-      pill.style.left = `${nextLeft}px`;
-      pill.style.top = `${nextTop}px`;
+      customPillPos = positionDraggedPill(originLeft + dx, originTop + dy);
     };
 
     const stopDragging = (endEvent) => {
@@ -961,6 +959,9 @@
 
   dragHandle.addEventListener('dblclick', () => {
     customPillPos = null;
+    pill.classList.remove('custom-position');
+    pill.style.removeProperty('left');
+    pill.style.removeProperty('top');
     updatePillPosition();
   });
 
