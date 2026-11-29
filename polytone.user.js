@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.1.8
+// @version      0.1.9
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -294,6 +294,7 @@
   const TEXT_INPUT_TYPES = ['text', 'search', 'email', 'url'];
   const LEXICAL_EDITOR_SELECTOR = '[data-lexical-editor="true"]';
   const DRAFT_EDITOR_SELECTOR = '.public-DraftEditor-content, [data-testid^="tweetTextarea_"]';
+  const QUILL_EDITOR_SELECTOR = '.ql-editor';
 
   function isEditableElement(el) {
     if (!el || el.nodeType !== 1) return false;
@@ -312,9 +313,13 @@
     return el;
   }
 
-  function getFocusedEditor() {
+  function getFocusedEditor(observeRoot) {
     let el = document.activeElement;
-    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    while (el?.shadowRoot?.activeElement) {
+      const root = el.shadowRoot;
+      observeRoot?.(root);
+      el = root.activeElement;
+    }
     return getEditor(el);
   }
 
@@ -323,7 +328,7 @@
     if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
       return el.value || '';
     }
-    if (el.matches(LEXICAL_EDITOR_SELECTOR) && el.children.length) {
+    if (el.matches(`${LEXICAL_EDITOR_SELECTOR}, ${QUILL_EDITOR_SELECTOR}`) && el.children.length) {
       // Read each block so browser-generated paragraph separators do not become draft text.
       return Array.from(el.children, (block) => {
         if (block.childNodes.length === 1 && block.firstChild.nodeName === 'BR') return '';
@@ -404,6 +409,23 @@
     const isLexical = el.matches(LEXICAL_EDITOR_SELECTOR);
     if (isLexical || el.closest(DRAFT_EDITOR_SELECTOR)) {
       return replaceManagedEditorText(el, newText, expectedText, !isLexical);
+    }
+
+    if (el.matches(QUILL_EDITOR_SELECTOR)) {
+      // A native edit lets Quill reconcile the DOM with its draft model.
+      const selection = el.getRootNode().getSelection?.() ?? window.getSelection();
+      if (!selection) return false;
+      const previousRange = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+      selection.selectAllChildren(el);
+      if (getFocusedEditor() !== el || getElementText(el) !== expectedText) return false;
+      el.ownerDocument.execCommand('insertText', false, newText);
+      await Promise.resolve();
+      if (getElementText(el) !== expectedText) return true;
+      if (getFocusedEditor() === el) {
+        selection.removeAllRanges();
+        if (previousRange) selection.addRange(previousRange);
+      }
+      throw new Error('The editor did not accept the replacement');
     }
 
     el.innerText = newText;
@@ -800,12 +822,16 @@
     activeInput = null;
     closeQuickMenu();
     pill.classList.remove('visible');
+    if (host.parentNode && host.parentNode !== document.documentElement) {
+      host.removeAttribute('popover');
+      document.documentElement.appendChild(host);
+    }
   }
 
   function isCurrentEditor(el) {
     return el && el === activeInput && el.isConnected && isEditableElement(el) &&
       !modalBackdrop.classList.contains('open') &&
-      (getFocusedEditor() === el || document.activeElement === host);
+      (getFocusedEditor() === el || shadow.activeElement !== null);
   }
 
   function scheduleFocusCheck() {
@@ -816,6 +842,24 @@
         hidePill();
       }
     }, 0);
+  }
+
+  function mountToolbar(editor) {
+    let container = document.documentElement;
+    // Keep the toolbar inside the editor's dialog for native modality and site focus traps.
+    for (let el = editor; el; el = el.assignedSlot || el.parentElement || el.getRootNode().host) {
+      if (el.matches('dialog[open], [role="dialog"], [role="alertdialog"]')) {
+        container = el;
+        break;
+      }
+    }
+    if (host.parentNode === container) return;
+    const usePopover = container !== document.documentElement && typeof host.showPopover === 'function';
+    if (usePopover) host.setAttribute('popover', 'manual');
+    else host.removeAttribute('popover');
+    container.appendChild(host);
+    // The top layer preserves viewport positioning inside transformed dialogs.
+    if (usePopover) host.showPopover();
   }
 
   function updatePillPosition() {
@@ -830,7 +874,7 @@
       pill.classList.remove('visible');
       return;
     }
-    if (!host.isConnected) document.documentElement.appendChild(host);
+    mountToolbar(activeInput);
     pill.classList.add('visible');
     const pillRect = pill.getBoundingClientRect();
     const maxLeft = Math.max(8, window.innerWidth - pillRect.width - 8);
@@ -1010,7 +1054,7 @@
   async function executeRewrite() {
     const input = activeInput;
     if (processingInput || !isCurrentEditor(input) || composingInput === input) return;
-    if (document.activeElement === host) {
+    if (shadow.activeElement) {
       input.focus();
       if (getFocusedEditor() !== input) return;
     }
@@ -1267,26 +1311,30 @@
     }
   }, true);
 
-  document.addEventListener(
-    'focusin',
-    (e) => {
-      clearTimeout(focusCheckTimer);
-      if (e.target === host || modalBackdrop.classList.contains('open')) return;
-      closeQuickMenu();
-      const editor = getEditor(e.composedPath()[0]);
-      if (editor) activateEditor(editor);
-      else hidePill();
-    },
-    true
-  );
+  function syncEditorFocus() {
+    clearTimeout(focusCheckTimer);
+    if (shadow.activeElement) return;
+    if (modalBackdrop.classList.contains('open')) {
+      if (host.isConnected || settingsFields.disabled) return;
+      closeSettingsModal();
+    }
+    const editor = getFocusedEditor((root) => {
+      // Focus changes within a shadow root may never reach document.
+      root.addEventListener('focusin', syncEditorFocus, true);
+      root.addEventListener('focusout', scheduleFocusCheck, true);
+    });
+    if (!editor) {
+      hidePill();
+      return;
+    }
+    closeQuickMenu();
+    if (editor !== activeInput || !pill.classList.contains('visible')) {
+      activateEditor(editor);
+    }
+  }
 
-  document.addEventListener(
-    'focusout',
-    () => {
-      scheduleFocusCheck();
-    },
-    true
-  );
+  document.addEventListener('focusin', syncEditorFocus, true);
+  document.addEventListener('focusout', scheduleFocusCheck, true);
 
   document.addEventListener('input', (e) => {
     if (lastRewrite && getEditor(e.composedPath()[0]) === lastRewrite.input &&
@@ -1353,6 +1401,5 @@
     true
   );
 
-  const initialEditor = getFocusedEditor();
-  if (initialEditor) activateEditor(initialEditor);
+  syncEditorFocus();
 })();
