@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.2.1
+// @version      0.2.2
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -170,15 +170,15 @@
   }
 
   // ==================== Cross-Origin HTTP Request Wrapper ====================
-  async function crossOriginPost(url, headers, bodyObj) {
-    const payload = JSON.stringify(bodyObj);
+  async function crossOriginRequest(method, url, headers, body) {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
     if (typeof GM !== 'undefined' && typeof GM.xmlHttpRequest === 'function') {
       const res = await new Promise((resolve, reject) => {
         GM.xmlHttpRequest({
-          method: 'POST',
+          method,
           url,
           headers,
-          data: payload,
+          ...(payload === undefined ? {} : { data: payload }),
           responseType: 'text',
           timeout: 30000,
           onerror: () => reject(new Error('Network request failed')),
@@ -193,7 +193,7 @@
     const timer = setTimeout(() => controller.abort(), 30000);
     try {
       const res = await fetch(url, {
-        method: 'POST',
+        method,
         headers,
         body: payload,
         signal: controller.signal
@@ -209,7 +209,7 @@
 
   function parseResponse(status, body) {
     if (status < 200 || status >= 300) {
-      throw new Error(`HTTP ${status}: ${(body || '').slice(0, 200)}`);
+      throw Object.assign(new Error(`HTTP ${status}: ${(body || '').slice(0, 200)}`), { status });
     }
     try {
       return JSON.parse(body);
@@ -245,6 +245,88 @@
     return result.trim();
   }
 
+  function googleRequestConfig(cfg) {
+    const useVertex = cfg.provider === 'vertex';
+    const providerName = useVertex ? 'Vertex AI / Cloud Agent Platform' : 'Gemini';
+    const apiKey = (useVertex ? cfg.vertexApiKey : cfg.geminiApiKey).trim();
+    if (!apiKey) {
+      throw new Error(`Please click the gear icon to enter your ${providerName} API Key first`);
+    }
+    const modelName = useVertex
+      ? cfg.vertexModel.trim() || DEFAULT_CONFIG.vertexModel
+      : cfg.geminiModel.trim() || DEFAULT_CONFIG.geminiModel;
+    const model = encodeURIComponent(modelName.replace(/^(?:publishers\/google\/)?models\//, ''));
+    const modelUrl = useVertex
+      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}`
+      : `https://generativelanguage.googleapis.com/v1beta/models/${model}`;
+    return { modelUrl, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey }, providerName };
+  }
+
+  function openaiRequestConfig(cfg) {
+    let url;
+    try {
+      url = new URL(cfg.openaiBaseUrl.trim() || DEFAULT_CONFIG.openaiBaseUrl);
+    } catch {
+      throw new Error('Please enter a full HTTP or HTTPS API Base URL');
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new Error('Please enter a full HTTP or HTTPS API Base URL');
+    }
+    const apiKey = cfg.openaiApiKey.trim();
+    if (url.hostname === 'api.openai.com' && !apiKey) {
+      throw new Error('Please click the gear icon to enter your OpenAI API Key first');
+    }
+    const headers = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const model = cfg.openaiModel.trim() || DEFAULT_CONFIG.openaiModel;
+    url.pathname = url.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+    return { url, headers, model };
+  }
+
+  async function testProviderConnection(cfg) {
+    if (cfg.provider === 'cohere') {
+      const apiKey = cfg.cohereApiKey.trim();
+      if (!apiKey) throw new Error('Please click the gear icon to enter your Cohere API Key first');
+      const model = cfg.cohereModel.trim() || DEFAULT_CONFIG.cohereModel;
+      const data = await crossOriginRequest('GET', `https://api.cohere.com/v1/models/${encodeURIComponent(model)}`, {
+        Authorization: `Bearer ${apiKey}`
+      });
+      if (!Array.isArray(data?.endpoints) || !data.endpoints.includes('chat')) {
+        throw new Error(`Model "${model}" does not support Chat`);
+      }
+      return `Model "${model}" supports Chat.`;
+    }
+
+    if (cfg.provider === 'gemini' || cfg.provider === 'vertex') {
+      const { modelUrl, headers } = googleRequestConfig(cfg);
+      if (cfg.provider === 'gemini') {
+        const data = await crossOriginRequest('GET', modelUrl, headers);
+        if (!data?.name && !data?.displayName) throw new Error('Gemini did not return model details');
+        return `Model available: ${data.displayName || data.name}.`;
+      }
+      const data = await crossOriginRequest('POST', `${modelUrl}:countTokens`, headers, {
+        contents: [{ role: 'user', parts: [{ text: 'Connection test' }] }]
+      });
+      if (!Number.isInteger(data?.totalTokens)) throw new Error('Vertex AI did not return a token count');
+      return 'Vertex AI connection verified.';
+    }
+
+    const { url, headers, model } = openaiRequestConfig(cfg);
+    url.pathname = url.pathname.replace(/\/$/, '') + '/models';
+    let data;
+    try {
+      data = await crossOriginRequest('GET', url.href, headers);
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      return `Server reachable. It does not list models, so "${model}" could not be verified.`;
+    }
+    if (!Array.isArray(data?.data)) throw new Error('Server did not return a model list');
+    if (!data.data.some((entry) => entry?.id === model)) {
+      throw new Error(`Model "${model}" is not listed by the server`);
+    }
+    return `Model available: ${model}.`;
+  }
+
   async function callProviderAPI(systemPrompt, userText, cfg) {
     if (cfg.provider === 'cohere') {
       if (!cfg.cohereApiKey.trim()) {
@@ -263,7 +345,7 @@
         ]
       };
 
-      const data = await crossOriginPost(url, headers, body);
+      const data = await crossOriginRequest('POST', url, headers, body);
       const contentBlocks = data?.message?.content;
       const result = Array.isArray(contentBlocks)
         ? contentBlocks
@@ -275,23 +357,8 @@
           : '';
       return requireText(result, 'Cohere', ['MAX_TOKENS', 'max_tokens'].includes(data?.finish_reason));
     } else if (cfg.provider === 'gemini' || cfg.provider === 'vertex') {
-      const useVertex = cfg.provider === 'vertex';
-      const providerName = useVertex ? 'Vertex AI / Cloud Agent Platform' : 'Gemini';
-      const apiKey = (useVertex ? cfg.vertexApiKey : cfg.geminiApiKey).trim();
-      if (!apiKey) {
-        throw new Error(`Please click the gear icon to enter your ${providerName} API Key first`);
-      }
-      const modelName = useVertex
-        ? cfg.vertexModel.trim() || DEFAULT_CONFIG.vertexModel
-        : cfg.geminiModel.trim() || DEFAULT_CONFIG.geminiModel;
-      const model = encodeURIComponent(modelName.replace(/^(?:publishers\/google\/)?models\//, ''));
-      const url = useVertex
-        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`
-        : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-      const headers = {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      };
+      const { modelUrl, headers, providerName } = googleRequestConfig(cfg);
+      const url = `${modelUrl}:generateContent`;
       const body = {
         systemInstruction: {
           parts: [{ text: systemPrompt }]
@@ -304,7 +371,7 @@
         ]
       };
 
-      const data = await crossOriginPost(url, headers, body);
+      const data = await crossOriginRequest('POST', url, headers, body);
       const candidate = data?.candidates?.[0];
       const parts = candidate?.content?.parts;
       const result = Array.isArray(parts)
@@ -312,32 +379,17 @@
         : '';
       return requireText(result, providerName, candidate?.finishReason === 'MAX_TOKENS');
     } else {
-      let url;
-      try {
-        url = new URL(cfg.openaiBaseUrl.trim() || DEFAULT_CONFIG.openaiBaseUrl);
-      } catch {
-        throw new Error('Please enter a full HTTP or HTTPS API Base URL');
-      }
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        throw new Error('Please enter a full HTTP or HTTPS API Base URL');
-      }
-      const apiKey = cfg.openaiApiKey.trim();
-      if (url.hostname === 'api.openai.com' && !apiKey) {
-        throw new Error('Please click the gear icon to enter your OpenAI API Key first');
-      }
-      const path = url.pathname.replace(/\/+$/, '');
-      url.pathname = path.endsWith('/chat/completions') ? path : `${path}/chat/completions`;
-      const headers = { 'Content-Type': 'application/json' };
-      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+      const { url, headers, model } = openaiRequestConfig(cfg);
+      url.pathname = url.pathname.replace(/\/$/, '') + '/chat/completions';
       const body = {
-        model: cfg.openaiModel.trim() || DEFAULT_CONFIG.openaiModel,
+        model,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userText }
         ]
       };
 
-      const data = await crossOriginPost(url.href, headers, body);
+      const data = await crossOriginRequest('POST', url.href, headers, body);
       const choice = data?.choices?.[0];
       return requireText(choice?.message?.content, 'OpenAI-compatible API', choice?.finish_reason === 'length');
     }
@@ -1291,19 +1343,21 @@
     const prevText = btnTest.textContent;
     btnTest.textContent = 'Testing...';
     setTestStatus('info', 'Testing API connection...');
-    const startedAt = Date.now();
+    const startedAt = performance.now();
     try {
-      const reply = await callProviderAPI(
-        'Reply with "OK" only.',
-        'Connection test.',
-        draftCfg
-      );
+      const message = await testProviderConnection(draftCfg);
       if (revision === testRevision) {
-        const elapsed = Date.now() - startedAt;
-        setTestStatus('success', `✓ API works (${elapsed}ms): ${reply.slice(0, 80)}`);
+        const elapsed = Math.round(performance.now() - startedAt);
+        setTestStatus('success', `✓ API check passed (${elapsed} ms). ${message}`);
       }
     } catch (err) {
-      if (revision === testRevision) setTestStatus('error', `✕ Test failed: ${err?.message || String(err)}`);
+      if (revision === testRevision) {
+        let message = err?.message || String(err);
+        for (const key of [draftCfg.cohereApiKey, draftCfg.geminiApiKey, draftCfg.vertexApiKey, draftCfg.openaiApiKey]) {
+          if (key.trim()) message = message.replaceAll(key.trim(), '[redacted]');
+        }
+        setTestStatus('error', `✕ Test failed: ${message}`);
+      }
     } finally {
       btnTest.disabled = false;
       btnTest.textContent = prevText;
