@@ -6,7 +6,8 @@
 
 - **Multiple AI Providers**
   - **Cohere** (Native v2 API, default: `command-a-plus-05-2026`)
-  - **Google Gemini** (Native API, default: `gemini-3.5-flash-lite`)
+  - **Google Gemini** (Developer API, default: `gemini-3.5-flash-lite`)
+  - **Vertex AI / Cloud Agent Platform** (Gemini API-key endpoint, default model `gemini-3.8-flash`)
   - **OpenAI-Compatible** (OpenAI, DeepSeek, Ollama, etc., default: `gpt-6-luna`)
 - **Tone Presets & Custom Persona**: Choose from *Native & Natural*, *Pedantic & Scholarly*, *Aloof & Minimalist*, *Street Slang*, *Dry & Sarcastic*, *Crisp Professional*, or define your own *Custom Persona* prompt.
 - **Target Languages** — Choose from the 48 languages shared by Cohere Command A+ and Gemini text models. [Cohere Command A+ languages](https://docs.cohere.com/v2/changelog/command-a-plus-05-2026) · [Gemini language support](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/google-models#language-support)

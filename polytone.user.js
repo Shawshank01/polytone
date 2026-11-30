@@ -5,13 +5,14 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.2.0
+// @version      0.2.1
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
 // @grant        GM.setValue
 // @grant        GM.getValue
 // @connect      generativelanguage.googleapis.com
+// @connect      aiplatform.googleapis.com
 // @connect      api.openai.com
 // @connect      api.cohere.com
 // @connect      *
@@ -26,11 +27,13 @@
 
   // ==================== Default Config & Tone Presets ====================
   const DEFAULT_CONFIG = {
-    provider: 'cohere', // 'cohere' | 'gemini' | 'openai'
+    provider: 'cohere', // 'cohere' | 'gemini' | 'vertex' | 'openai'
     cohereApiKey: '',
     cohereModel: 'command-a-plus-05-2026',
     geminiApiKey: '',
     geminiModel: 'gemini-3.5-flash-lite',
+    vertexApiKey: '',
+    vertexModel: 'gemini-3.8-flash',
     openaiBaseUrl: 'https://api.openai.com/v1',
     openaiApiKey: '',
     openaiModel: 'gpt-6-luna',
@@ -145,7 +148,7 @@
       for (const [key, value] of Object.entries(DEFAULT_CONFIG)) {
         if (typeof loaded[key] !== typeof value) loaded[key] = value;
       }
-      if (!['cohere', 'gemini', 'openai'].includes(loaded.provider)) loaded.provider = DEFAULT_CONFIG.provider;
+      if (!['cohere', 'gemini', 'vertex', 'openai'].includes(loaded.provider)) loaded.provider = DEFAULT_CONFIG.provider;
       if (!TARGET_LANGUAGES.includes(loaded.targetLang)) loaded.targetLang = DEFAULT_CONFIG.targetLang;
       if (!Object.prototype.hasOwnProperty.call(TONE_PRESETS, loaded.activeTone)) {
         loaded.activeTone = DEFAULT_CONFIG.activeTone;
@@ -271,15 +274,23 @@
           ? contentBlocks
           : '';
       return requireText(result, 'Cohere', ['MAX_TOKENS', 'max_tokens'].includes(data?.finish_reason));
-    } else if (cfg.provider === 'gemini') {
-      if (!cfg.geminiApiKey.trim()) {
-        throw new Error('Please click the gear icon to enter your Gemini API Key first');
+    } else if (cfg.provider === 'gemini' || cfg.provider === 'vertex') {
+      const useVertex = cfg.provider === 'vertex';
+      const providerName = useVertex ? 'Vertex AI / Cloud Agent Platform' : 'Gemini';
+      const apiKey = (useVertex ? cfg.vertexApiKey : cfg.geminiApiKey).trim();
+      if (!apiKey) {
+        throw new Error(`Please click the gear icon to enter your ${providerName} API Key first`);
       }
-      const model = encodeURIComponent((cfg.geminiModel.trim() || DEFAULT_CONFIG.geminiModel).replace(/^models\//, ''));
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+      const modelName = useVertex
+        ? cfg.vertexModel.trim() || DEFAULT_CONFIG.vertexModel
+        : cfg.geminiModel.trim() || DEFAULT_CONFIG.geminiModel;
+      const model = encodeURIComponent(modelName.replace(/^(?:publishers\/google\/)?models\//, ''));
+      const url = useVertex
+        ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`
+        : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
       const headers = {
         'Content-Type': 'application/json',
-        'x-goog-api-key': cfg.geminiApiKey.trim()
+        'x-goog-api-key': apiKey
       };
       const body = {
         systemInstruction: {
@@ -299,7 +310,7 @@
       const result = Array.isArray(parts)
         ? parts.filter((part) => !part?.thought && typeof part?.text === 'string').map((part) => part.text).join('')
         : '';
-      return requireText(result, 'Gemini', candidate?.finishReason === 'MAX_TOKENS');
+      return requireText(result, providerName, candidate?.finishReason === 'MAX_TOKENS');
     } else {
       let url;
       try {
@@ -780,6 +791,7 @@
           settingsField('API Provider', uiElement('select', { id: 'cfg-provider' },
             uiElement('option', { value: 'cohere' }, 'Cohere API (Native v2)'),
             uiElement('option', { value: 'gemini' }, 'Google Gemini API (Native)'),
+            uiElement('option', { value: 'vertex' }, 'Vertex AI / Cloud Agent Platform (Gemini)'),
             uiElement('option', { value: 'openai' }, 'OpenAI-Compatible API (OpenAI / DeepSeek / Ollama)')
           )),
           uiElement('div', { id: 'cohere-fields' },
@@ -789,6 +801,10 @@
           uiElement('div', { id: 'gemini-fields' },
             keyField('cfg-gemini-key', 'Gemini API Key', 'geminiApiKey'),
             textField('cfg-gemini-model', 'Gemini Model', DEFAULT_CONFIG.geminiModel)
+          ),
+          uiElement('div', { id: 'vertex-fields' },
+            keyField('cfg-vertex-key', 'Vertex AI / Cloud Agent Platform API Key', 'vertexApiKey'),
+            textField('cfg-vertex-model', 'Gemini Model', DEFAULT_CONFIG.vertexModel)
           ),
           uiElement('div', { id: 'openai-fields' },
             textField('cfg-openai-url', 'OpenAI-Compatible Base URL', DEFAULT_CONFIG.openaiBaseUrl),
@@ -1168,6 +1184,7 @@
   // ==================== Settings Modal Logic ====================
   const cfgProvider = shadow.getElementById('cfg-provider');
   const geminiFields = shadow.getElementById('gemini-fields');
+  const vertexFields = shadow.getElementById('vertex-fields');
   const openaiFields = shadow.getElementById('openai-fields');
   const cohereFields = shadow.getElementById('cohere-fields');
   const testStatusEl = shadow.getElementById('test-status');
@@ -1190,6 +1207,7 @@
     const provider = cfgProvider.value;
     cohereFields.style.display = provider === 'cohere' ? 'block' : 'none';
     geminiFields.style.display = provider === 'gemini' ? 'block' : 'none';
+    vertexFields.style.display = provider === 'vertex' ? 'block' : 'none';
     openaiFields.style.display = provider === 'openai' ? 'block' : 'none';
   }
 
@@ -1216,6 +1234,7 @@
     }
     shadow.getElementById('cfg-cohere-model').value = config.cohereModel;
     shadow.getElementById('cfg-gemini-model').value = config.geminiModel;
+    shadow.getElementById('cfg-vertex-model').value = config.vertexModel;
     shadow.getElementById('cfg-openai-url').value = config.openaiBaseUrl;
     shadow.getElementById('cfg-openai-model').value = config.openaiModel;
     shadow.getElementById('cfg-custom-prompt').value = config.customTonePrompt;
@@ -1238,6 +1257,7 @@
       provider: cfgProvider.value,
       cohereModel: shadow.getElementById('cfg-cohere-model').value.trim() || DEFAULT_CONFIG.cohereModel,
       geminiModel: shadow.getElementById('cfg-gemini-model').value.trim() || DEFAULT_CONFIG.geminiModel,
+      vertexModel: shadow.getElementById('cfg-vertex-model').value.trim() || DEFAULT_CONFIG.vertexModel,
       openaiBaseUrl: shadow.getElementById('cfg-openai-url').value.trim() || DEFAULT_CONFIG.openaiBaseUrl,
       openaiModel: shadow.getElementById('cfg-openai-model').value.trim() || DEFAULT_CONFIG.openaiModel,
       customTonePrompt: shadow.getElementById('cfg-custom-prompt').value,
