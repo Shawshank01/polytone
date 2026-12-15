@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.2.2
+// @version      0.2.3
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -551,7 +551,15 @@
   let processingInput = null;
   let composingInput = null;
 
-  const host = document.createElement('div');
+  // Keep editing in the source frame, but render in the page viewport when accessible.
+  let uiDocument = document;
+  try {
+    uiDocument = window.top.document;
+  } catch {
+    // Cross-origin frames can only render locally.
+  }
+  const uiWindow = uiDocument.defaultView;
+  const host = uiDocument.createElement('div');
   host.id = 'ai-tone-rewriter-host';
   const shadow = host.attachShadow({ mode: 'closed' });
 
@@ -570,7 +578,7 @@
       inset: auto clamp(8px, 4vw, 24px) 24px;
       display: flex;
       flex-direction: column;
-      align-items: flex-end;
+      align-items: center;
       direction: ltr;
       gap: 8px;
     }
@@ -790,7 +798,7 @@
   `;
 
   function uiElement(tag, attributes, ...children) {
-    const element = document.createElement(tag);
+    const element = uiDocument.createElement(tag);
     for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
     element.append(...children);
     return element;
@@ -883,11 +891,11 @@
   );
 
   try {
-    const sheet = new CSSStyleSheet();
+    const sheet = new uiWindow.CSSStyleSheet();
     sheet.replaceSync(SHADOW_CSS);
     shadow.adoptedStyleSheets = [sheet];
   } catch {
-    const styleEl = document.createElement('style');
+    const styleEl = uiDocument.createElement('style');
     styleEl.textContent = SHADOW_CSS;
     shadow.appendChild(styleEl);
   }
@@ -929,13 +937,13 @@
     if (!openQuickMenu) return;
     const { trigger, menu } = openQuickMenu;
     const rect = trigger.getBoundingClientRect();
-    const below = window.innerHeight - rect.bottom - 14;
+    const below = uiWindow.innerHeight - rect.bottom - 14;
     const above = rect.top - 14;
     const placeBelow = menu.scrollHeight <= below || below >= above;
     menu.style.top = placeBelow ? 'calc(100% + 6px)' : 'auto';
     menu.style.bottom = placeBelow ? 'auto' : 'calc(100% + 6px)';
     menu.style.maxHeight = `${Math.max(24, placeBelow ? below : above)}px`;
-    const left = Math.min(rect.left, Math.max(8, window.innerWidth - menu.offsetWidth - 8));
+    const left = Math.min(rect.left, Math.max(8, uiWindow.innerWidth - menu.offsetWidth - 8));
     menu.style.left = `${left - rect.left}px`;
   }
 
@@ -944,16 +952,19 @@
     activeInput = null;
     closeQuickMenu();
     pill.classList.remove('visible');
-    if (host.parentNode && host.parentNode !== document.documentElement) {
+    if (uiDocument !== document) {
+      host.remove();
+    } else if (host.parentNode && host.parentNode !== uiDocument.documentElement) {
       host.removeAttribute('popover');
-      document.documentElement.appendChild(host);
+      uiDocument.documentElement.appendChild(host);
     }
   }
 
   function isCurrentEditor(el) {
     return el && el === activeInput && el.isConnected && isEditableElement(el) &&
       !modalBackdrop.classList.contains('open') &&
-      (getFocusedEditor() === el || shadow.activeElement !== null);
+      (shadow.activeElement !== null ||
+        (getFocusedEditor() === el && (uiDocument === document || document.hasFocus())));
   }
 
   function scheduleFocusCheck() {
@@ -967,16 +978,17 @@
   }
 
   function mountToolbar(editor) {
-    let container = document.documentElement;
+    let container = uiDocument.documentElement;
     // Keep the toolbar inside the editor's dialog for native modality and site focus traps.
-    for (let el = editor; el; el = el.assignedSlot || el.parentElement || el.getRootNode().host) {
+    const anchor = uiDocument === document ? editor : window.frameElement;
+    for (let el = anchor; el; el = el.assignedSlot || el.parentElement || el.getRootNode().host) {
       if (el.matches('dialog[open], [role="dialog"], [role="alertdialog"]')) {
         container = el;
         break;
       }
     }
     if (host.parentNode === container) return;
-    const usePopover = container !== document.documentElement && typeof host.showPopover === 'function';
+    const usePopover = container !== uiDocument.documentElement && typeof host.showPopover === 'function';
     if (usePopover) host.setAttribute('popover', 'manual');
     else host.removeAttribute('popover');
     container.appendChild(host);
@@ -987,8 +999,8 @@
   function positionDraggedPill(left, top) {
     pill.classList.add('custom-position');
     const { width, height } = pill.getBoundingClientRect();
-    const maxLeft = Math.max(8, window.innerWidth - width - 8);
-    const maxTop = Math.max(8, window.innerHeight - height - 8);
+    const maxLeft = Math.max(8, uiWindow.innerWidth - width - 8);
+    const maxTop = Math.max(8, uiWindow.innerHeight - height - 8);
     const nextLeft = Math.min(maxLeft, Math.max(8, left));
     const nextTop = Math.min(maxTop, Math.max(8, top));
     pill.style.left = `${nextLeft}px`;
@@ -1057,14 +1069,14 @@
     const stopDragging = (endEvent) => {
       if (endEvent.pointerId !== e.pointerId) return;
       pill.classList.remove('dragging');
-      window.removeEventListener('pointermove', onPointerMove, true);
-      window.removeEventListener('pointerup', stopDragging, true);
-      window.removeEventListener('pointercancel', stopDragging, true);
+      uiWindow.removeEventListener('pointermove', onPointerMove, true);
+      uiWindow.removeEventListener('pointerup', stopDragging, true);
+      uiWindow.removeEventListener('pointercancel', stopDragging, true);
     };
 
-    window.addEventListener('pointermove', onPointerMove, true);
-    window.addEventListener('pointerup', stopDragging, true);
-    window.addEventListener('pointercancel', stopDragging, true);
+    uiWindow.addEventListener('pointermove', onPointerMove, true);
+    uiWindow.addEventListener('pointerup', stopDragging, true);
+    uiWindow.addEventListener('pointercancel', stopDragging, true);
   });
 
   dragHandle.addEventListener('dblclick', () => {
@@ -1096,7 +1108,7 @@
     }
 
     for (const [value, text] of entries) {
-      const choice = document.createElement('button');
+      const choice = uiDocument.createElement('button');
       choice.type = 'button';
       choice.value = value;
       choice.textContent = text;
@@ -1268,7 +1280,7 @@
 
   for (const button of keyButtons) {
     button.addEventListener('click', () => {
-      const input = document.createElement('input');
+      const input = uiDocument.createElement('input');
       input.id = button.id;
       input.type = 'password';
       input.autocomplete = 'off';
@@ -1518,5 +1530,16 @@
     true
   );
 
-  syncEditorFocus();
+  if (uiDocument !== document) {
+    // WebKit can retain the frame's activeElement after focus returns to the page.
+    window.addEventListener('blur', scheduleFocusCheck);
+    window.addEventListener('focus', syncEditorFocus);
+    uiWindow.addEventListener('resize', schedulePositionUpdate);
+    window.addEventListener('pagehide', () => {
+      uiWindow.removeEventListener('resize', schedulePositionUpdate);
+      host.remove();
+    });
+  }
+
+  if (uiDocument === document || document.hasFocus()) syncEditorFocus();
 })();
