@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.2.4
+// @version      0.2.5
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -21,9 +21,6 @@
 
 (async function () {
   'use strict';
-
-  // Avoid duplicate mounting in ad iframes or tiny frames
-  if (window.top !== window.self && window.innerWidth < 300) return;
 
   // ==================== Default Config & Tone Presets ====================
   const DEFAULT_CONFIG = {
@@ -558,6 +555,7 @@
   } catch {
     // Cross-origin frames can only render locally.
   }
+  const localFrame = uiDocument === document && window !== window.top;
   const uiWindow = uiDocument.defaultView;
   const host = uiDocument.createElement('div');
   host.id = 'ai-tone-rewriter-host';
@@ -725,7 +723,7 @@
       color: #f4f4f5;
       width: 420px;
       max-width: 92vw;
-      max-height: 92vh;
+      max-height: 92%;
       overflow: auto;
       border-radius: 14px;
       border: 1px solid rgba(255,255,255,0.14);
@@ -904,6 +902,7 @@
   const btnRun = shadow.getElementById('btn-run');
   const btnUndo = shadow.getElementById('btn-undo');
   const btnSettings = shadow.getElementById('btn-settings');
+  const dock = shadow.querySelector('.dock');
   const toastEl = shadow.getElementById('toast');
   const modalBackdrop = shadow.getElementById('modal-backdrop');
 
@@ -1022,6 +1021,15 @@
     }
     mountToolbar(activeInput);
     pill.classList.add('visible');
+    if (localFrame) {
+      // Embedded comment threads can extend far below the visible article.
+      // Keep the controls next to the draft even when the parent is inaccessible.
+      const bottom = Math.max(12, window.innerHeight - rect.bottom - pill.offsetHeight - 8);
+      dock.style.bottom = `${bottom}px`;
+      const height = Math.min(window.innerHeight, 560);
+      modalBackdrop.style.height = `${height}px`;
+      modalBackdrop.style.top = `${Math.max(0, Math.min(rect.top, window.innerHeight - height))}px`;
+    }
     if (customPillPos) {
       positionDraggedPill(customPillPos.left, customPillPos.top);
     }
@@ -1466,6 +1474,7 @@
   document.addEventListener('focusout', scheduleFocusCheck, true);
 
   document.addEventListener('input', (e) => {
+    if (localFrame) schedulePositionUpdate();
     if (lastRewrite && getEditor(e.composedPath()[0]) === lastRewrite.input &&
       getElementText(lastRewrite.input) !== lastRewrite.result) {
       lastRewrite = null;
