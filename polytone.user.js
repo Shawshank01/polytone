@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.2.6
+// @version      0.2.7
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -32,14 +32,20 @@
   const watched = new WeakSet();
   function watchFrame(frame) {
     const child = frame?.contentDocument;
-    if (!child || watched.has(child)) return;
+    if (!child) return;
+    // Focus can jump directly to a nested frame without focusing its parent.
+    if (frame.getRootNode().activeElement === frame) {
+      initPolytone(child.defaultView, child);
+      return;
+    }
+    if (watched.has(child)) return;
     watched.add(child);
     const start = () => {
       if (frame.contentDocument === child && child.defaultView) {
         initPolytone(child.defaultView, child);
       }
     };
-    if (child.hasFocus() || document.activeElement === frame) start();
+    if (child.hasFocus()) start();
     else {
       child.addEventListener('focusin', start, { capture: true, once: true });
       child.defaultView.addEventListener('blur', start, { once: true });
@@ -49,7 +55,8 @@
     if (event.target.localName === 'iframe') watchFrame(event.target);
   }, true);
   window.addEventListener('blur', () => setTimeout(() => {
-    if (document.activeElement?.localName === 'iframe') watchFrame(document.activeElement);
+    const frame = focusedElement();
+    if (frame?.localName === 'iframe') watchFrame(frame);
   }, 0));
   document.querySelectorAll('iframe').forEach(watchFrame);
 
@@ -446,14 +453,19 @@
     return el;
   }
 
-  function getFocusedEditor(observeRoot) {
+  function focusedElement(observeRoot) {
     let el = document.activeElement;
     while (el?.shadowRoot?.activeElement) {
       const root = el.shadowRoot;
       observeRoot?.(root);
       el = root.activeElement;
     }
-    return getEditor(el);
+    return el;
+  }
+
+  function getFocusedEditor(observeRoot) {
+    if (shadow.activeElement?.classList.contains('comment-text')) return shadow.activeElement;
+    return getEditor(focusedElement(observeRoot));
   }
 
   function getElementText(el) {
@@ -611,6 +623,29 @@
       align-items: center;
       direction: ltr;
       gap: 8px;
+    }
+    .comment-draft {
+      pointer-events: auto;
+      background: #18181b;
+      border-radius: 12px;
+      padding: 8px;
+      box-shadow: 0 6px 20px #0003;
+    }
+    .comment-draft button {
+      background: #27272a;
+      color: white;
+      border: 0;
+      border-radius: 8px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+    .comment-draft textarea {
+      display: block;
+      width: min(420px, 80vw);
+      height: min(150px, 35vh);
+      margin-bottom: 8px;
+      padding: 8px;
+      font-size: 16px;
     }
     .pill {
       position: relative;
@@ -1512,6 +1547,8 @@
   document.addEventListener('focusout', scheduleFocusCheck, true);
 
   document.addEventListener('input', (e) => {
+    const editor = getEditor(e.composedPath()[0]);
+    if (editor && editor !== activeInput && editor === getFocusedEditor()) activateEditor(editor);
     if (localFrame) schedulePositionUpdate();
     if (lastRewrite && getEditor(e.composedPath()[0]) === lastRewrite.input &&
       getElementText(lastRewrite.input) !== lastRewrite.result) {
@@ -1585,6 +1622,85 @@
     window.addEventListener('pagehide', () => {
       uiWindow.removeEventListener('resize', schedulePositionUpdate);
       host.remove();
+    });
+  }
+
+  // The article cannot access a cross-origin comment document when the
+  // userscript manager skips it. Keep a manual draft in our closed shadow root.
+  if (window === window.top && window.location.hostname === 'www.ft.com' &&
+      window.location.pathname.startsWith('/content/')) {
+    const launch = uiElement('button', { type: 'button' }, '✨ Polish a comment');
+    const draft = uiElement('textarea', {
+      class: 'comment-text', 'aria-label': 'Comment draft', placeholder: 'Type or paste a draft, then copy it back to the comment box.'
+    });
+    const copy = uiElement('button', { type: 'button' }, 'Copy draft');
+    const close = uiElement('button', { type: 'button' }, 'Close');
+    const panel = uiElement('div', { hidden: '' }, draft, copy, close);
+    const box = uiElement('div', { class: 'comment-draft', hidden: '' }, launch, panel);
+    dock.prepend(box);
+
+    // A cross-origin frame may get focus without a parent blur event in WebKit.
+    const visible = new Set();
+    function refreshLauncher() {
+      if (!panel.hidden) return;
+      const frame = Array.from(visible).find((item) => item.isConnected);
+      box.hidden = !frame || !!activeInput;
+      if (!box.hidden) mountToolbar(frame);
+    }
+    const observer = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (isIntersecting) visible.add(target);
+        else visible.delete(target);
+      }
+      refreshLauncher();
+    });
+    function observeComments(frame) {
+      if (frame.localName !== 'iframe' || frame.contentDocument) return;
+      const hint = [frame.title, frame.id, frame.name, frame.src.split('?')[0]].join(' ');
+      if (/comment|coral|conversation|discussion/i.test(hint) ||
+          frame.closest('[id*="comment" i], [class*="comment" i]')) observer.observe(frame);
+    }
+    document.addEventListener('load', (event) => observeComments(event.target), true);
+    document.querySelectorAll('iframe').forEach(observeComments);
+    document.addEventListener('focusin', (event) => {
+      if (event.target !== host && !modalBackdrop.classList.contains('open')) {
+        panel.hidden = true;
+        launch.hidden = false;
+        refreshLauncher();
+      }
+    }, true);
+    window.addEventListener('blur', () => setTimeout(refreshLauncher, 0));
+    document.addEventListener('keydown', (event) => {
+      if (!event.isTrusted || event.defaultPrevented || event.repeat || event.isComposing ||
+          !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.code !== 'KeyJ' ||
+          activeInput || getFocusedEditor() || modalBackdrop.classList.contains('open')) return;
+      event.preventDefault();
+      mountToolbar(focusedElement() || document.body);
+      box.hidden = false;
+      launch.click();
+    }, true);
+    launch.addEventListener('click', () => {
+      launch.hidden = true;
+      panel.hidden = false;
+      draft.focus();
+    });
+    draft.addEventListener('focus', () => activateEditor(draft));
+    close.addEventListener('click', () => {
+      panel.hidden = true;
+      launch.hidden = false;
+      hidePill();
+      refreshLauncher();
+      launch.focus();
+    });
+    copy.addEventListener('click', async () => {
+      draft.focus();
+      draft.select();
+      try {
+        await window.navigator.clipboard.writeText(draft.value);
+        showToast('Copied. Paste into the comment box.');
+      } catch {
+        showToast('Draft selected. Press Command+C or Ctrl+C to copy.');
+      }
     });
   }
 
