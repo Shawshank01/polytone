@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.2.5
+// @version      0.2.6
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -19,8 +19,39 @@
 // @run-at       document-end
 // ==/UserScript==
 
-(async function () {
+(async function initPolytone(window, document) {
   'use strict';
+
+  // A userscript manager may also inject directly into a frame we discovered.
+  const probe = 'polytone:initialized';
+  if (!document.dispatchEvent(new Event(probe, { cancelable: true }))) return;
+  document.addEventListener(probe, (event) => event.preventDefault());
+
+  // Inline and about:blank editors often receive no userscript injection.
+  // Wait for focus before building a toolbar in an accessible child document.
+  const watched = new WeakSet();
+  function watchFrame(frame) {
+    const child = frame?.contentDocument;
+    if (!child || watched.has(child)) return;
+    watched.add(child);
+    const start = () => {
+      if (frame.contentDocument === child && child.defaultView) {
+        initPolytone(child.defaultView, child);
+      }
+    };
+    if (child.hasFocus() || document.activeElement === frame) start();
+    else {
+      child.addEventListener('focusin', start, { capture: true, once: true });
+      child.defaultView.addEventListener('blur', start, { once: true });
+    }
+  }
+  document.addEventListener('load', (event) => {
+    if (event.target.localName === 'iframe') watchFrame(event.target);
+  }, true);
+  window.addEventListener('blur', () => setTimeout(() => {
+    if (document.activeElement?.localName === 'iframe') watchFrame(document.activeElement);
+  }, 0));
+  document.querySelectorAll('iframe').forEach(watchFrame);
 
   // ==================== Default Config & Tone Presets ====================
   const DEFAULT_CONFIG = {
@@ -550,13 +581,14 @@
 
   // Keep editing in the source frame, but render in the page viewport when accessible.
   let uiDocument = document;
-  try {
-    uiDocument = window.top.document;
-  } catch {
-    // Cross-origin frames can only render locally.
+  const frameChain = [];
+  while (uiDocument.defaultView.frameElement) {
+    const frame = uiDocument.defaultView.frameElement;
+    frameChain.push(frame);
+    uiDocument = frame.ownerDocument;
   }
-  const localFrame = uiDocument === document && window !== window.top;
   const uiWindow = uiDocument.defaultView;
+  const localFrame = uiWindow !== uiWindow.top;
   const host = uiDocument.createElement('div');
   host.id = 'ai-tone-rewriter-host';
   const shadow = host.attachShadow({ mode: 'closed' });
@@ -959,11 +991,16 @@
     }
   }
 
+  function frameIsActive() {
+    // WebKit can report hasFocus() as false during a frame focus transition.
+    return document.hasFocus() || frameChain.every((frame) => frame.getRootNode().activeElement === frame);
+  }
+
   function isCurrentEditor(el) {
     return el && el === activeInput && el.isConnected && isEditableElement(el) &&
       !modalBackdrop.classList.contains('open') &&
       (shadow.activeElement !== null ||
-        (getFocusedEditor() === el && (uiDocument === document || document.hasFocus())));
+        (getFocusedEditor() === el && frameIsActive()));
   }
 
   function scheduleFocusCheck() {
@@ -979,7 +1016,7 @@
   function mountToolbar(editor) {
     let container = uiDocument.documentElement;
     // Keep the toolbar inside the editor's dialog for native modality and site focus traps.
-    const anchor = uiDocument === document ? editor : window.frameElement;
+    const anchor = uiDocument === document ? editor : frameChain.at(-1);
     for (let el = anchor; el; el = el.assignedSlot || el.parentElement || el.getRootNode().host) {
       if (el.matches('dialog[open], [role="dialog"], [role="alertdialog"]')) {
         container = el;
@@ -1024,11 +1061,12 @@
     if (localFrame) {
       // Embedded comment threads can extend far below the visible article.
       // Keep the controls next to the draft even when the parent is inaccessible.
-      const bottom = Math.max(12, window.innerHeight - rect.bottom - pill.offsetHeight - 8);
+      const offset = frameChain.reduce((y, frame) => y + frame.getBoundingClientRect().top + frame.clientTop, 0);
+      const bottom = Math.max(12, uiWindow.innerHeight - offset - rect.bottom - pill.offsetHeight - 8);
       dock.style.bottom = `${bottom}px`;
-      const height = Math.min(window.innerHeight, 560);
+      const height = Math.min(uiWindow.innerHeight, 560);
       modalBackdrop.style.height = `${height}px`;
-      modalBackdrop.style.top = `${Math.max(0, Math.min(rect.top, window.innerHeight - height))}px`;
+      modalBackdrop.style.top = `${Math.max(0, Math.min(offset + rect.top, uiWindow.innerHeight - height))}px`;
     }
     if (customPillPos) {
       positionDraggedPill(customPillPos.left, customPillPos.top);
@@ -1550,5 +1588,5 @@
     });
   }
 
-  if (uiDocument === document || document.hasFocus()) syncEditorFocus();
-})();
+  if (frameIsActive()) syncEditorFocus();
+})(window, document);
