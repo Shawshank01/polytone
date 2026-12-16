@@ -1,0 +1,60 @@
+import { DEFAULT_CONFIG, type Config } from '../config';
+import { crossOriginRequest, requireText } from './http';
+
+interface OpenAIResponse {
+  choices?: { message?: { content?: string }; finish_reason?: string }[];
+}
+
+function openaiRequestConfig(cfg: Config) {
+  let url;
+  try {
+    url = new URL(cfg.openaiBaseUrl.trim() || DEFAULT_CONFIG.openaiBaseUrl);
+  } catch {
+    throw new Error('Please enter a full HTTP or HTTPS API Base URL');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('Please enter a full HTTP or HTTPS API Base URL');
+  }
+  const apiKey = cfg.openaiApiKey.trim();
+  if (url.hostname === 'api.openai.com' && !apiKey) {
+    throw new Error('Please click the gear icon to enter your OpenAI API Key first');
+  }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const model = cfg.openaiModel.trim() || DEFAULT_CONFIG.openaiModel;
+  url.pathname = url.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+  return { url, headers, model };
+}
+
+export async function testConnection(cfg: Config) {
+  const { url, headers, model } = openaiRequestConfig(cfg);
+  url.pathname = url.pathname.replace(/\/$/, '') + '/models';
+  let data;
+  try {
+    data = await crossOriginRequest<{ data?: { id: string }[] }>('GET', url.href, headers);
+  } catch (error) {
+    if (!(error instanceof Error) || !('status' in error) || error.status !== 404) throw error;
+    return `Server reachable. It does not list models, so "${model}" could not be verified.`;
+  }
+  if (!Array.isArray(data?.data)) throw new Error('Server did not return a model list');
+  if (!data.data.some((entry) => entry?.id === model)) {
+    throw new Error(`Model "${model}" is not listed by the server`);
+  }
+  return `Model available: ${model}.`;
+}
+
+export async function rewrite(systemPrompt: string, userText: string, cfg: Config) {
+  const { url, headers, model } = openaiRequestConfig(cfg);
+  url.pathname = url.pathname.replace(/\/$/, '') + '/chat/completions';
+  const body = {
+    model,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userText }
+    ]
+  };
+
+  const data = await crossOriginRequest<OpenAIResponse>('POST', url.href, headers, body);
+  const choice = data?.choices?.[0];
+  return requireText(choice?.message?.content, 'OpenAI-compatible API', choice?.finish_reason === 'length');
+}

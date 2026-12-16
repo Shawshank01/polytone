@@ -1,0 +1,254 @@
+:host {
+  all: initial;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  z-index: 2147483647 !important;
+  pointer-events: none !important;
+}
+* { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+.dock {
+  position: fixed;
+  inset: auto clamp(8px, 4vw, 24px) 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  direction: ltr;
+  gap: 8px;
+}
+.comment-draft {
+  pointer-events: auto;
+  background: #18181b;
+  border-radius: 12px;
+  padding: 8px;
+  box-shadow: 0 6px 20px #0003;
+}
+.comment-draft button {
+  background: #27272a;
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.comment-draft textarea {
+  display: block;
+  width: min(420px, 80vw);
+  height: min(150px, 35vh);
+  margin-bottom: 8px;
+  padding: 8px;
+  font-size: 16px;
+}
+.pill {
+  position: relative;
+  display: none;
+  align-items: center;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: 100%;
+  gap: 4px;
+  padding: 4px 6px;
+  background: rgba(24, 24, 27, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f4f4f5;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  font-size: 12px;
+  pointer-events: auto;
+  user-select: none;
+  touch-action: none;
+}
+.pill.visible { display: flex; }
+.pill.custom-position {
+  position: fixed;
+  max-width: calc(100vw - 16px);
+}
+.pill.dragging {
+  cursor: grabbing;
+}
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #71717a;
+  font-size: 13px;
+  line-height: 1;
+  padding: 2px 2px 2px 4px;
+  cursor: grab;
+  touch-action: none;
+}
+.drag-handle:hover {
+  color: #d4d4d8;
+}
+.pill.dragging .drag-handle {
+  cursor: grabbing;
+}
+.pill button {
+  background: transparent;
+  color: #f4f4f5;
+  border: none;
+  outline: none;
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 999px;
+  padding: 3px 6px;
+}
+.pill button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.pill :focus-visible, .modal-actions :focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+.quick-picker { position: relative; min-width: 0; }
+.quick-trigger { display: flex; align-items: center; gap: 8px; }
+.quick-trigger::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg) translateY(-2px);
+}
+.quick-options {
+  position: absolute;
+  z-index: 1;
+  min-width: 100%;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  background: #18181b;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+.pill .quick-options button {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 5px;
+  text-align: left;
+}
+.pill .quick-options button[aria-checked="true"] { font-weight: 700; }
+.pill .quick-options button:focus-visible { outline-offset: -2px; }
+.btn-run {
+  background: #3b82f6 !important;
+  color: #fff !important;
+  font-weight: 600;
+  padding: 3px 10px !important;
+}
+.btn-run:hover { background: #2563eb !important; }
+.btn-run:disabled { opacity: 0.6; cursor: wait; }
+.undo-icon {
+  display: inline-block;
+  transform: scaleY(-1);
+}
+.divider {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.toast {
+  background: #18181b;
+  color: #fff;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.15);
+  font-size: 13px;
+  box-shadow: 0 10px 25px rgba(0,0,0,0.35);
+  pointer-events: auto;
+  display: none;
+  max-width: min(340px, 100%);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+.modal-backdrop.open { display: flex; }
+.modal {
+  background: #18181b;
+  color: #f4f4f5;
+  width: 420px;
+  max-width: 92vw;
+  max-height: 92%;
+  overflow: auto;
+  border-radius: 14px;
+  border: 1px solid rgba(255,255,255,0.14);
+  padding: 18px 20px;
+  box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+}
+.modal h3 { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
+.modal fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.field { margin-bottom: 11px; }
+.field label { display: block; font-size: 12px; color: #a1a1aa; margin-bottom: 4px; }
+.field input, .field select, .field textarea, .btn-key {
+  width: 100%;
+  background: #27272a;
+  color: #f4f4f5;
+  border: 1px solid #3f3f46;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  outline: none;
+}
+.field input:focus, .field select:focus, .field textarea:focus {
+  border-color: #3b82f6;
+}
+.btn-key { text-align: left; cursor: pointer; }
+.btn-key:hover, .btn-key:focus-visible { border-color: #3b82f6; }
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #d4d4d8;
+  margin-top: 6px;
+  cursor: pointer;
+}
+.checkbox-row input { width: auto; }
+.test-status {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-word;
+  display: none;
+}
+.test-status.success { display: block; color: #4ade80; }
+.test-status.error { display: block; color: #f87171; }
+.test-status.info { display: block; color: #a1a1aa; }
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.modal-actions button {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: none;
+  font-size: 13px;
+  cursor: pointer;
+}
+.btn-test {
+  background: #27272a;
+  color: #e4e4e7;
+  border: 1px solid #3f3f46;
+  margin-right: auto;
+}
+.btn-test:hover { background: #3f3f46; }
+.btn-test:disabled { opacity: 0.6; cursor: wait; }
+.btn-cancel { background: #27272a; color: #e4e4e7; }
+.btn-save { background: #3b82f6; color: #fff; font-weight: 600; }
