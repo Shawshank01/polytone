@@ -19,6 +19,11 @@ test('the distribution is a classic script with no external module loader', () =
   assert.equal(script.match(/==UserScript==/g)?.length, 1);
 });
 
+test('Safari Userscripts can compile the bundle with destructured API grants', () => {
+  const inject = new Function('{GM,GM_info}', script);
+  assert.equal(typeof inject, 'function');
+});
+
 // Each test gets isolated userscript storage and network mocks.
 const { outputFiles } = await build({
   stdin: {

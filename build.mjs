@@ -10,11 +10,14 @@ await build({
   entryPoints: [entry],
   outfile: 'polytone.user.js',
   bundle: true,
-  format: 'iife',
+  // Safari Userscripts runs the body via Function('{GM,GM_info}', code).
+  // Keep strict mode inside our own function since that wrapper destructures its argument.
+  format: 'esm',
   platform: 'browser',
   target: 'es2022',
   charset: 'utf8',
-  banner: { js: header },
+  banner: { js: `${header}\n(() => {\n"use strict";` },
+  footer: { js: '})();' },
   loader: { '.css': 'text' },
   legalComments: 'none'
 });
