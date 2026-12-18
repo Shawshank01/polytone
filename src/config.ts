@@ -25,27 +25,27 @@ export const DEFAULT_CONFIG = {
 export const TONE_PRESETS = {
   natural: {
     name: 'Native & Natural',
-    instruction: 'Fix all grammar/spelling errors and rewrite so it sounds completely natural, idiomatic, and effortless, like an educated native speaker.'
+    instruction: 'Rewrite in fluent, idiomatic language that sounds natural to a native speaker of the target language. Preserve the author’s personality, emotional tone, and level of formality. Prefer familiar expressions and natural sentence rhythms. Make minimal changes when the original already reads well.'
   },
   pedantic: {
     name: 'Pedantic & Scholarly',
-    instruction: 'Fix grammar and rewrite in an overly pedantic, hyper-academic, erudite tone. Use precise, formal vocabulary, complex subordinate clauses, and scholarly nuance.'
+    instruction: 'Adopt a deliberately pedantic, intellectually rigorous, and erudite academic style. Use precise terminology, sophisticated vocabulary, nuanced distinctions, and carefully structured sentences. Allow a touch of intellectual pretension while maintaining logical clarity and readability. Never invent evidence, references, or factual qualifications.'
   },
   aloof: {
     name: 'Aloof & Minimalist',
-    instruction: 'Fix grammar and rewrite in an aloof, detached, minimalist, and coolly unbothered tone. Keep it concise, understated, and devoid of excessive enthusiasm or exclamation marks.'
+    instruction: 'Write with cool detachment, understated confidence, and emotional restraint. Use short, deliberate sentences and economical wording. Remove unnecessary enthusiasm, filler, and embellishment. Convey effortless indifference without becoming hostile or dismissive. Preserve essential details.'
   },
   slang: {
     name: 'Street Slang',
-    instruction: 'Fix grammar errors while rewriting with authentic, current native street slang, casual contractions, and colloquialisms used in everyday online chat.'
+    instruction: 'Use contemporary, informal slang and colloquial expressions that sound authentic in the target language. Write as someone casually messaging friends online. Use contractions, conversational shortcuts, and playful phrasing where appropriate. Avoid forced slang, cultural caricatures, excessive abbreviations, and unnecessary profanity.'
   },
   sarcastic: {
     name: 'Dry & Sarcastic',
-    instruction: 'Fix grammar and rewrite with sharp wit, dry irony, and subtle biting sarcasm while keeping the underlying core message intact.'
+    instruction: 'Rewrite with dry wit, deadpan delivery, subtle irony, and restrained sarcasm. Let the humour emerge through understatement, clever phrasing, and implied contrast. Preserve the author’s actual position and communicative intent. Avoid gratuitous insults, exaggerated mockery, and explaining the joke.'
   },
   professional: {
     name: 'Crisp Professional',
-    instruction: 'Fix grammar and rewrite in a polished, crisp, executive workplace tone that is polite, clear, and assertive without sounding robotic.'
+    instruction: 'Write in a concise, polished, and confident professional style. Prioritise clarity, precision, and courteous directness. Use straightforward vocabulary and active voice where appropriate. Eliminate filler, corporate clichés, unnecessary jargon, and excessive politeness. Sound like a competent human colleague.'
   },
   custom: {
     name: 'Custom Persona',

@@ -101,6 +101,27 @@ test('language and custom tone survive a settings round trip', async () => {
   assert.match(prompt, /Use short sentences\./);
 });
 
+test('each preset applies its own style alongside shared translation and accuracy rules', async () => {
+  const { config, buildSystemPrompt } = await harness({ targetLang: '日本語' });
+  const promptFor = activeTone => buildSystemPrompt({ ...config, activeTone });
+  for (const [tone, style] of Object.entries({
+    natural: /minimal changes/,
+    pedantic: /academic style/,
+    aloof: /cool detachment/,
+    slang: /informal slang/,
+    sarcastic: /deadpan delivery/,
+    professional: /courteous directness/
+  })) {
+    const prompt = promptFor(tone);
+    assert.match(prompt, style);
+    assert.match(prompt, /日本語/);
+    assert.match(prompt, /degrees of certainty/);
+    assert.match(prompt, /cultural conventions/);
+    assert.doesNotMatch(prompt, /Example in English/);
+  }
+  assert.equal(promptFor('custom'), promptFor('natural'));
+});
+
 test('Gemini and Vertex share response handling but use separate endpoints', async () => {
   for (const [provider, hostname] of [
     ['gemini', 'generativelanguage.googleapis.com'],
