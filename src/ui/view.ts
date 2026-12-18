@@ -56,7 +56,7 @@ export function createView(document: Document) {
         quickPicker('quick-lang', 'Target language'),
         uiElement('div', { class: 'divider' }),
         quickPicker('quick-tone', 'Preset tone'),
-        uiElement('button', { class: 'btn-run', id: 'btn-run', type: 'button', title: 'Transform & Polish (Option+J / Alt+J)' }, '✨ Polish'),
+        uiElement('button', { class: 'btn-run', id: 'btn-run', 'aria-live': 'polite', type: 'button', title: 'Transform & Polish (Option+J / Alt+J)' }, '✨ Polish'),
         uiElement('button', { id: 'btn-undo', type: 'button', title: 'Undo & Restore Original', 'aria-label': 'Undo & Restore Original' },
           uiElement('span', { class: 'undo-icon', 'aria-hidden': 'true' }, '↩︎')
         ),

@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.3.1
+// @version      0.3.2
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -214,7 +214,7 @@ function createStorage() {
 }
 
 // src/ui/styles.css
-var styles_default = ':host {\n  all: initial;\n  position: fixed !important;\n  top: 0 !important;\n  left: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n}\n* { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }\n.dock {\n  position: fixed;\n  inset: auto clamp(8px, 4vw, 24px) 12px;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  direction: ltr;\n  gap: 8px;\n}\n.comment-draft {\n  pointer-events: auto;\n  background: #18181b;\n  border-radius: 12px;\n  padding: 8px;\n  box-shadow: 0 6px 20px #0003;\n}\n.comment-draft button {\n  background: #27272a;\n  color: white;\n  border: 0;\n  border-radius: 8px;\n  padding: 6px 10px;\n  cursor: pointer;\n}\n.comment-draft textarea {\n  display: block;\n  width: min(420px, 80vw);\n  height: min(150px, 35vh);\n  margin-bottom: 8px;\n  padding: 8px;\n  font-size: 16px;\n}\n.pill {\n  position: relative;\n  display: none;\n  align-items: center;\n  flex-wrap: wrap;\n  width: max-content;\n  max-width: 100%;\n  gap: 4px;\n  padding: 4px 6px;\n  background: rgba(24, 24, 27, 0.92);\n  backdrop-filter: blur(12px);\n  -webkit-backdrop-filter: blur(12px);\n  color: #f4f4f5;\n  border: 1px solid rgba(255, 255, 255, 0.14);\n  border-radius: 999px;\n  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);\n  font-size: 12px;\n  pointer-events: auto;\n  user-select: none;\n  touch-action: none;\n}\n.pill.visible { display: flex; }\n.pill.custom-position {\n  position: fixed;\n  max-width: calc(100vw - 16px);\n}\n.pill.dragging {\n  cursor: grabbing;\n}\n.drag-handle {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  color: #71717a;\n  font-size: 13px;\n  line-height: 1;\n  padding: 2px 2px 2px 4px;\n  cursor: grab;\n  touch-action: none;\n}\n.drag-handle:hover {\n  color: #d4d4d8;\n}\n.pill.dragging .drag-handle {\n  cursor: grabbing;\n}\n.pill button {\n  background: transparent;\n  color: #f4f4f5;\n  border: none;\n  outline: none;\n  font-size: 12px;\n  cursor: pointer;\n  border-radius: 999px;\n  padding: 3px 6px;\n}\n.pill button:hover {\n  background: rgba(255, 255, 255, 0.12);\n}\n.pill :focus-visible, .modal-actions :focus-visible {\n  outline: 2px solid #93c5fd;\n  outline-offset: 2px;\n}\n.quick-picker { position: relative; min-width: 0; }\n.quick-trigger { display: flex; align-items: center; gap: 8px; }\n.quick-trigger::after {\n  content: "";\n  width: 5px;\n  height: 5px;\n  border: solid currentColor;\n  border-width: 0 1px 1px 0;\n  transform: rotate(45deg) translateY(-2px);\n}\n.quick-options {\n  position: absolute;\n  z-index: 1;\n  min-width: 100%;\n  width: max-content;\n  max-width: calc(100vw - 16px);\n  overflow: auto;\n  overscroll-behavior: contain;\n  touch-action: pan-y;\n  background: #18181b;\n  border: 1px solid rgba(255, 255, 255, 0.14);\n  border-radius: 10px;\n  padding: 4px;\n  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);\n}\n.pill .quick-options button {\n  display: block;\n  width: 100%;\n  padding: 5px 8px;\n  border-radius: 5px;\n  text-align: left;\n}\n.pill .quick-options button[aria-checked="true"] { font-weight: 700; }\n.pill .quick-options button:focus-visible { outline-offset: -2px; }\n.btn-run {\n  background: #3b82f6 !important;\n  color: #fff !important;\n  font-weight: 600;\n  padding: 3px 10px !important;\n}\n.btn-run:hover { background: #2563eb !important; }\n.btn-run:disabled { opacity: 0.6; cursor: wait; }\n.undo-icon {\n  display: inline-block;\n  transform: scaleY(-1);\n}\n.divider {\n  width: 1px;\n  height: 14px;\n  background: rgba(255, 255, 255, 0.16);\n}\n.toast {\n  background: #18181b;\n  color: #fff;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid rgba(255,255,255,0.15);\n  font-size: 13px;\n  box-shadow: 0 10px 25px rgba(0,0,0,0.35);\n  pointer-events: auto;\n  display: none;\n  max-width: min(340px, 100%);\n  line-height: 1.4;\n  overflow-wrap: anywhere;\n}\n.modal-backdrop {\n  position: fixed;\n  inset: 0;\n  background: rgba(0, 0, 0, 0.55);\n  display: none;\n  align-items: center;\n  justify-content: center;\n  pointer-events: auto;\n}\n.modal-backdrop.open { display: flex; }\n.modal {\n  background: #18181b;\n  color: #f4f4f5;\n  width: 420px;\n  max-width: 92vw;\n  max-height: 92%;\n  overflow: auto;\n  border-radius: 14px;\n  border: 1px solid rgba(255,255,255,0.14);\n  padding: 18px 20px;\n  box-shadow: 0 20px 40px rgba(0,0,0,0.5);\n}\n.modal h3 { margin: 0 0 14px; font-size: 15px; font-weight: 600; }\n.modal fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }\n.field { margin-bottom: 11px; }\n.field label { display: block; font-size: 12px; color: #a1a1aa; margin-bottom: 4px; }\n.field input, .field select, .field textarea, .btn-key {\n  width: 100%;\n  background: #27272a;\n  color: #f4f4f5;\n  border: 1px solid #3f3f46;\n  border-radius: 8px;\n  padding: 7px 10px;\n  font-size: 13px;\n  outline: none;\n}\n.field input:focus, .field select:focus, .field textarea:focus {\n  border-color: #3b82f6;\n}\n.btn-key { text-align: left; cursor: pointer; }\n.btn-key:hover, .btn-key:focus-visible { border-color: #3b82f6; }\n.checkbox-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 12px;\n  color: #d4d4d8;\n  margin-top: 6px;\n  cursor: pointer;\n}\n.checkbox-row input { width: auto; }\n.test-status {\n  margin-top: 10px;\n  font-size: 12px;\n  line-height: 1.4;\n  word-break: break-word;\n  display: none;\n}\n.test-status.success { display: block; color: #4ade80; }\n.test-status.error { display: block; color: #f87171; }\n.test-status.info { display: block; color: #a1a1aa; }\n.modal-actions {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 8px;\n  margin-top: 16px;\n}\n.modal-actions button {\n  padding: 7px 14px;\n  border-radius: 8px;\n  border: none;\n  font-size: 13px;\n  cursor: pointer;\n}\n.btn-test {\n  background: #27272a;\n  color: #e4e4e7;\n  border: 1px solid #3f3f46;\n  margin-right: auto;\n}\n.btn-test:hover { background: #3f3f46; }\n.btn-test:disabled { opacity: 0.6; cursor: wait; }\n.btn-cancel { background: #27272a; color: #e4e4e7; }\n.btn-save { background: #3b82f6; color: #fff; font-weight: 600; }\n';
+var styles_default = ':host {\n  all: initial;\n  position: fixed !important;\n  top: 0 !important;\n  left: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n}\n* { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }\n.dock {\n  position: fixed;\n  inset: auto clamp(8px, 4vw, 24px) 12px;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  direction: ltr;\n  gap: 8px;\n}\n.comment-draft {\n  pointer-events: auto;\n  background: #18181b;\n  border-radius: 12px;\n  padding: 8px;\n  box-shadow: 0 6px 20px #0003;\n}\n.comment-draft button {\n  background: #27272a;\n  color: white;\n  border: 0;\n  border-radius: 8px;\n  padding: 6px 10px;\n  cursor: pointer;\n}\n.comment-draft textarea {\n  display: block;\n  width: min(420px, 80vw);\n  height: min(150px, 35vh);\n  margin-bottom: 8px;\n  padding: 8px;\n  font-size: 16px;\n}\n.pill {\n  position: relative;\n  display: none;\n  align-items: center;\n  flex-wrap: wrap;\n  width: max-content;\n  max-width: 100%;\n  gap: 4px;\n  padding: 4px 6px;\n  background: rgba(24, 24, 27, 0.92);\n  backdrop-filter: blur(12px);\n  -webkit-backdrop-filter: blur(12px);\n  color: #f4f4f5;\n  border: 1px solid rgba(255, 255, 255, 0.14);\n  border-radius: 999px;\n  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);\n  font-size: 12px;\n  pointer-events: auto;\n  user-select: none;\n  touch-action: none;\n}\n.pill.visible { display: flex; }\n.pill.custom-position {\n  position: fixed;\n  max-width: calc(100vw - 16px);\n}\n.pill.dragging {\n  cursor: grabbing;\n}\n.drag-handle {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  color: #71717a;\n  font-size: 13px;\n  line-height: 1;\n  padding: 2px 2px 2px 4px;\n  cursor: grab;\n  touch-action: none;\n}\n.drag-handle:hover {\n  color: #d4d4d8;\n}\n.pill.dragging .drag-handle {\n  cursor: grabbing;\n}\n.pill button {\n  background: transparent;\n  color: #f4f4f5;\n  border: none;\n  outline: none;\n  font-size: 12px;\n  cursor: pointer;\n  border-radius: 999px;\n  padding: 3px 6px;\n}\n.pill button:hover {\n  background: rgba(255, 255, 255, 0.12);\n}\n.pill :focus-visible, .modal-actions :focus-visible {\n  outline: 2px solid #93c5fd;\n  outline-offset: 2px;\n}\n.quick-picker { position: relative; min-width: 0; }\n.quick-trigger { display: flex; align-items: center; gap: 8px; }\n.quick-trigger::after {\n  content: "";\n  width: 5px;\n  height: 5px;\n  border: solid currentColor;\n  border-width: 0 1px 1px 0;\n  transform: rotate(45deg) translateY(-2px);\n}\n.quick-options {\n  position: absolute;\n  z-index: 1;\n  min-width: 100%;\n  width: max-content;\n  max-width: calc(100vw - 16px);\n  overflow: auto;\n  overscroll-behavior: contain;\n  touch-action: pan-y;\n  background: #18181b;\n  border: 1px solid rgba(255, 255, 255, 0.14);\n  border-radius: 10px;\n  padding: 4px;\n  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);\n}\n.pill .quick-options button {\n  display: block;\n  width: 100%;\n  padding: 5px 8px;\n  border-radius: 5px;\n  text-align: left;\n}\n.pill .quick-options button[aria-checked="true"] { font-weight: 700; }\n.pill .quick-options button:focus-visible { outline-offset: -2px; }\n.btn-run {\n  background: #3b82f6 !important;\n  color: #fff !important;\n  font-weight: 600;\n  padding: 3px 10px !important;\n}\n.btn-run:hover { background: #2563eb !important; }\n.btn-run.completed { background: #047857 !important; }\n.btn-run:disabled { opacity: 0.6; cursor: wait; }\n.undo-icon {\n  display: inline-block;\n  transform: scaleY(-1);\n}\n.divider {\n  width: 1px;\n  height: 14px;\n  background: rgba(255, 255, 255, 0.16);\n}\n.toast {\n  background: #18181b;\n  color: #fff;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid rgba(255,255,255,0.15);\n  font-size: 13px;\n  box-shadow: 0 10px 25px rgba(0,0,0,0.35);\n  pointer-events: auto;\n  display: none;\n  max-width: min(340px, 100%);\n  line-height: 1.4;\n  overflow-wrap: anywhere;\n}\n.modal-backdrop {\n  position: fixed;\n  inset: 0;\n  background: rgba(0, 0, 0, 0.55);\n  display: none;\n  align-items: center;\n  justify-content: center;\n  pointer-events: auto;\n}\n.modal-backdrop.open { display: flex; }\n.modal {\n  background: #18181b;\n  color: #f4f4f5;\n  width: 420px;\n  max-width: 92vw;\n  max-height: 92%;\n  overflow: auto;\n  border-radius: 14px;\n  border: 1px solid rgba(255,255,255,0.14);\n  padding: 18px 20px;\n  box-shadow: 0 20px 40px rgba(0,0,0,0.5);\n}\n.modal h3 { margin: 0 0 14px; font-size: 15px; font-weight: 600; }\n.modal fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }\n.field { margin-bottom: 11px; }\n.field label { display: block; font-size: 12px; color: #a1a1aa; margin-bottom: 4px; }\n.field input, .field select, .field textarea, .btn-key {\n  width: 100%;\n  background: #27272a;\n  color: #f4f4f5;\n  border: 1px solid #3f3f46;\n  border-radius: 8px;\n  padding: 7px 10px;\n  font-size: 13px;\n  outline: none;\n}\n.field input:focus, .field select:focus, .field textarea:focus {\n  border-color: #3b82f6;\n}\n.btn-key { text-align: left; cursor: pointer; }\n.btn-key:hover, .btn-key:focus-visible { border-color: #3b82f6; }\n.checkbox-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 12px;\n  color: #d4d4d8;\n  margin-top: 6px;\n  cursor: pointer;\n}\n.checkbox-row input { width: auto; }\n.test-status {\n  margin-top: 10px;\n  font-size: 12px;\n  line-height: 1.4;\n  word-break: break-word;\n  display: none;\n}\n.test-status.success { display: block; color: #4ade80; }\n.test-status.error { display: block; color: #f87171; }\n.test-status.info { display: block; color: #a1a1aa; }\n.modal-actions {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 8px;\n  margin-top: 16px;\n}\n.modal-actions button {\n  padding: 7px 14px;\n  border-radius: 8px;\n  border: none;\n  font-size: 13px;\n  cursor: pointer;\n}\n.btn-test {\n  background: #27272a;\n  color: #e4e4e7;\n  border: 1px solid #3f3f46;\n  margin-right: auto;\n}\n.btn-test:hover { background: #3f3f46; }\n.btn-test:disabled { opacity: 0.6; cursor: wait; }\n.btn-cancel { background: #27272a; color: #e4e4e7; }\n.btn-save { background: #3b82f6; color: #fff; font-weight: 600; }\n';
 
 // src/ui/view.ts
 function createView(document2) {
@@ -276,7 +276,7 @@ function createView(document2) {
         quickPicker("quick-lang", "Target language"),
         uiElement("div", { class: "divider" }),
         quickPicker("quick-tone", "Preset tone"),
-        uiElement("button", { class: "btn-run", id: "btn-run", type: "button", title: "Transform & Polish (Option+J / Alt+J)" }, "✨ Polish"),
+        uiElement("button", { class: "btn-run", id: "btn-run", "aria-live": "polite", type: "button", title: "Transform & Polish (Option+J / Alt+J)" }, "✨ Polish"),
         uiElement(
           "button",
           { id: "btn-undo", type: "button", title: "Undo & Restore Original", "aria-label": "Undo & Restore Original" },
@@ -1187,6 +1187,30 @@ function bindRewrite(session, toolbar) {
   const { shadow, btnRun, btnUndo, showToast } = session.view;
   const { getFocusedEditor, getElementText, setElementText } = session.editors;
   const { isCurrentEditor, updatePillPosition } = toolbar;
+  const readyLabel = btnRun.textContent;
+  let completionTimer;
+  let glow;
+  function clearCompletion() {
+    if (completionTimer === void 0) return;
+    session.window.clearTimeout(completionTimer);
+    completionTimer = void 0;
+    glow?.cancel();
+    glow = void 0;
+    btnRun.classList.remove("completed");
+    btnRun.textContent = readyLabel;
+    toolbar.schedulePositionUpdate();
+  }
+  function showCompletion(input, changed) {
+    btnRun.textContent = changed ? "✓ Polished" : "✓ No changes needed";
+    btnRun.classList.add("completed");
+    completionTimer = session.window.setTimeout(clearCompletion, 2e3);
+    if (!session.window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      glow = input.animate?.([
+        { boxShadow: "0 0 8px 2px rgb(16 185 129 / 55%)" },
+        { boxShadow: "0 0 8px 2px rgb(16 185 129 / 0%)" }
+      ], { duration: 1200, easing: "ease-out", composite: "add" });
+    }
+  }
   function updateUndoButton() {
     const canUndo = state.lastRewrite?.input === state.activeInput && getElementText(state.activeInput) === state.lastRewrite.result;
     btnUndo.style.display = canUndo ? "" : "none";
@@ -1198,6 +1222,7 @@ function bindRewrite(session, toolbar) {
       input.focus();
       if (getFocusedEditor() !== input) return;
     }
+    clearCompletion();
     const original = getElementText(input);
     if (!original.trim()) {
       showToast("Input is empty. Please enter some text first.");
@@ -1205,8 +1230,7 @@ function bindRewrite(session, toolbar) {
     }
     state.processingInput = input;
     btnRun.disabled = true;
-    const prevBtnText = btnRun.textContent;
-    btnRun.textContent = "⏳ Processing...";
+    btnRun.textContent = "⏳ Polishing…";
     updatePillPosition();
     try {
       const draft = JSON.stringify({ draft: original });
@@ -1227,12 +1251,13 @@ function bindRewrite(session, toolbar) {
       const rewrite4 = { input, original, result };
       if (result !== original) state.lastRewrite = rewrite4;
       updateUndoButton();
+      if (isCurrentEditor(input)) showCompletion(input, result !== original);
     } catch (err) {
       showToast(`Transformation failed: ${err instanceof Error ? err.message : String(err)}`, 4500);
     } finally {
       state.processingInput = null;
       btnRun.disabled = false;
-      btnRun.textContent = prevBtnText;
+      if (completionTimer === void 0) btnRun.textContent = readyLabel;
       updatePillPosition();
     }
   }
@@ -1240,6 +1265,7 @@ function bindRewrite(session, toolbar) {
   btnUndo.addEventListener("click", async () => {
     if (state.lastRewrite?.input === state.activeInput && isCurrentEditor(state.activeInput) && state.composingInput !== state.activeInput && getElementText(state.activeInput) === state.lastRewrite.result) {
       const { input, original } = state.lastRewrite;
+      clearCompletion();
       btnUndo.disabled = true;
       try {
         if (await setElementText(input, original, state.lastRewrite.result)) {
@@ -1255,7 +1281,7 @@ function bindRewrite(session, toolbar) {
       }
     }
   });
-  return { executeRewrite, updateUndoButton };
+  return { executeRewrite, updateUndoButton, clearCompletion };
 }
 
 // src/events.ts
@@ -1289,6 +1315,7 @@ function bindEvents(session, toolbar, settings, rewrite4) {
   );
   function activateEditor(editor) {
     if (editor !== state.activeInput) state.composingInput = null;
+    rewrite4.clearCompletion();
     state.activeInput = editor;
     updateUndoButton();
     updatePillPosition();
@@ -1324,6 +1351,7 @@ function bindEvents(session, toolbar, settings, rewrite4) {
   document2.addEventListener("input", (e) => {
     const editor = getEditor(e.composedPath()[0]);
     if (editor && editor !== state.activeInput && editor === getFocusedEditor()) activateEditor(editor);
+    if (editor && editor === state.activeInput) rewrite4.clearCompletion();
     if (localFrame) schedulePositionUpdate();
     if (state.lastRewrite && getEditor(e.composedPath()[0]) === state.lastRewrite.input && getElementText(state.lastRewrite.input) !== state.lastRewrite.result) {
       state.lastRewrite = null;

@@ -28,6 +28,7 @@ test('Safari Userscripts can compile the bundle with destructured API grants', (
 const { outputFiles } = await build({
   stdin: {
     contents: `
+      export { bindRewrite } from './src/rewrite';
       export { createStorage } from './src/storage';
       export { callProviderAPI, testProviderConnection } from './src/providers';
       export { buildSystemPrompt } from './src/prompt';
@@ -119,4 +120,55 @@ test('truncated responses cannot overwrite a draft', async () => {
     provider: 'openai', openaiApiKey: 'test'
   }, { choices: [{ message: { content: 'partial' }, finish_reason: 'length' }] });
   await assert.rejects(callProviderAPI('Polish', 'Draft', config), /cut off/);
+});
+
+test('completion feedback follows the latest rewrite and respects reduced motion', async () => {
+  const { config, bindRewrite } = await harness({ provider: 'gemini', geminiApiKey: 'test' }, google);
+  let draft = 'Draft';
+  let reduced = false;
+  let animations = 0;
+  let cancelled = false;
+  const input = {
+    animate(_, options) {
+      animations++;
+      assert.equal(options.duration, 1200);
+      return { cancel() { cancelled = true; } };
+    }
+  };
+  const timers = new Map();
+  const btnRun = {
+    textContent: '✨ Polish', addEventListener() {},
+    classList: { add() {}, remove() {} }
+  };
+  const btnUndo = { style: {}, addEventListener() {} };
+  const { executeRewrite, clearCompletion } = bindRewrite({
+    state: { activeInput: input, config },
+    window: {
+      matchMedia: () => ({ matches: reduced }),
+      setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
+      clearTimeout(fn) { timers.delete(fn); }
+    },
+    view: { shadow: {}, btnRun, btnUndo, showToast: assert.fail },
+    editors: {
+      getElementText: () => draft,
+      async setElementText(_, value) { draft = value; return true; }
+    }
+  }, { isCurrentEditor: () => true, updatePillPosition() {}, schedulePositionUpdate() {} });
+
+  await executeRewrite();
+  assert.equal(btnRun.textContent, '✓ Polished');
+  assert.equal(btnRun.disabled, false);
+  assert.equal(btnUndo.style.display, '');
+  assert.equal(animations, 1);
+  reduced = true;
+  const repeat = executeRewrite();
+  assert.equal(cancelled, true);
+  assert.equal(timers.size, 0);
+  assert.equal(btnRun.textContent, '⏳ Polishing…');
+  await repeat;
+  assert.equal(btnRun.textContent, '✓ No changes needed');
+  assert.equal(animations, 1);
+  assert.equal(timers.get(clearCompletion), 2000);
+  clearCompletion();
+  assert.equal(btnRun.textContent, '✨ Polish');
 });

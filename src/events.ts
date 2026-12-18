@@ -37,6 +37,7 @@ export function bindEvents(session: Session, toolbar: Toolbar,
 
   function activateEditor(editor: Editor) {
     if (editor !== state.activeInput) state.composingInput = null;
+    rewrite.clearCompletion();
     state.activeInput = editor;
     updateUndoButton();
     updatePillPosition();
@@ -78,6 +79,7 @@ export function bindEvents(session: Session, toolbar: Toolbar,
   document.addEventListener('input', (e) => {
     const editor = getEditor(e.composedPath()[0]);
     if (editor && editor !== state.activeInput && editor === getFocusedEditor()) activateEditor(editor);
+    if (editor && editor === state.activeInput) rewrite.clearCompletion();
     if (localFrame) schedulePositionUpdate();
     if (state.lastRewrite && getEditor(e.composedPath()[0]) === state.lastRewrite.input &&
       getElementText(state.lastRewrite.input) !== state.lastRewrite.result) {

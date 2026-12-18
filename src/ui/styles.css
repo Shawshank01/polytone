@@ -143,6 +143,7 @@
   padding: 3px 10px !important;
 }
 .btn-run:hover { background: #2563eb !important; }
+.btn-run.completed { background: #047857 !important; }
 .btn-run:disabled { opacity: 0.6; cursor: wait; }
 .undo-icon {
   display: inline-block;
