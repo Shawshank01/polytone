@@ -11,6 +11,8 @@ declare const GM: {
     url: string;
     headers: Record<string, string>;
     data?: string;
+    anonymous: boolean;
+    redirect: 'error';
     responseType: 'text';
     timeout: number;
     onerror(): void;

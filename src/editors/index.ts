@@ -8,16 +8,35 @@ const LEXICAL_EDITOR_SELECTOR = '[data-lexical-editor="true"]';
 const DRAFT_EDITOR_SELECTOR = '.public-DraftEditor-content, [data-testid^="tweetTextarea_"]';
 const QUILL_EDITOR_SELECTOR = '.ql-editor';
 
+export function isSensitiveField(el: HTMLElement) {
+  const hints = ['autocomplete', 'name', 'id', 'placeholder', 'aria-label', 'data-testid']
+    .map(name => el.getAttribute(name) || '');
+  if ('labels' in el) {
+    for (const label of (el as HTMLInputElement).labels ?? []) hints.push(label.textContent ?? '');
+  }
+  for (const id of el.getAttribute('aria-labelledby')?.split(/\s+/) ?? []) {
+    hints.push(el.ownerDocument.getElementById(id)?.textContent ?? '');
+  }
+  return hints.some(hint => {
+    const words = hint.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]/g, ' ');
+    return /\b(?:pass\s*(?:word|code|phrase)|passwd|pwd|pin|otp|totp|2fa|mfa|one\s*time(?:\s*code)?)\b/i.test(words) ||
+      /\b(?:verification|security|auth|recovery|backup|confirmation|login|sms)\s*code\b/i.test(words) ||
+      /\b(?:(?:credit|debit)\s*card|card\s*(?:no|number|expiry|expiration|cvc|cvv)|cc\s*(?:name|number|exp|csc|type|given|family|additional)|cvc|cvv|csc)\b/i.test(words) ||
+      /\b(?:(?:auth|access|refresh|api|bearer)?\s*token|(?:private|api|secret|recovery)\s*key|secret|seed\s*phrase|recovery\s*phrase)\b/i.test(words);
+  });
+}
+
 export function createEditors(window: Window & typeof globalThis, document: Document, view: View) {
   const { shadow, uiWindow } = view;
   function isEditableElement(el: EventTarget | null): el is Editor {
     if (!(el instanceof window.HTMLElement)) return false;
+    if (!(el instanceof window.HTMLTextAreaElement || el instanceof window.HTMLInputElement || el.isContentEditable)) return false;
+    if (isSensitiveField(el)) return false;
     if (el instanceof window.HTMLTextAreaElement) return !el.matches(':disabled') && !el.readOnly;
     if (el instanceof window.HTMLInputElement) {
       return TEXT_INPUT_TYPES.includes(el.type) && !el.matches(':disabled') && !el.readOnly;
     }
-    if (el.isContentEditable) return true;
-    return false;
+    return true;
   }
 
   function getEditor(target: EventTarget | null): Editor | null {
@@ -25,7 +44,7 @@ export function createEditors(window: Window & typeof globalThis, document: Docu
     let el = target;
     if (el instanceof window.HTMLInputElement || el instanceof window.HTMLTextAreaElement) return el;
     while (el.isContentEditable && el.parentElement?.isContentEditable) el = el.parentElement;
-    return el;
+    return isSensitiveField(el) ? null : el;
   }
 
   function getFocusedEditor(observeRoot?: ObserveRoot) {
@@ -56,6 +75,27 @@ export function createEditors(window: Window & typeof globalThis, document: Docu
       }
     }
     return el.innerText ?? el.textContent ?? '';
+  }
+
+  function canReplace(el: Editor) {
+    if (!isEditableElement(el)) return false;
+    if (el instanceof window.HTMLInputElement || el instanceof window.HTMLTextAreaElement) return true;
+    if (el.querySelector('a, img, video, audio, svg, iframe, [contenteditable="false"], [data-mention], strong, em, b, i, u, s, code, pre, blockquote, li, table, mark, sub, sup, h1, h2, h3, h4, h5, h6, hr, [data-lexical-decorator]')) return false;
+    if (el.matches(LEXICAL_EDITOR_SELECTOR) || el.closest(DRAFT_EDITOR_SELECTOR) || el.matches(QUILL_EDITOR_SELECTOR)) {
+      return !el.querySelector('[style*="font-weight"], [style*="font-style"], [style*="text-decoration"], [style*="color"]');
+    }
+    // Plain text undo cannot reconstruct inline markup or embedded objects.
+    return !el.querySelector(':not(div, p, br), [style], [class], [id], [role]');
+  }
+
+  function prepareText(el: Editor, value: string) {
+    value = value.replace(/\r\n?/g, '\n');
+    if (el instanceof window.HTMLInputElement) value = value.replace(/\n+/g, ' ');
+    if ((el instanceof window.HTMLInputElement || el instanceof window.HTMLTextAreaElement) &&
+        el.maxLength >= 0 && value.length > el.maxLength) {
+      throw new Error(`The rewrite exceeds this field’s ${el.maxLength}-character limit.`);
+    }
+    return value;
   }
 
   async function replaceManagedEditorText(el: Editor, newText: string, expectedText: string, usePaste: boolean) {
@@ -98,7 +138,7 @@ export function createEditors(window: Window & typeof globalThis, document: Docu
       if (getFocusedEditor() !== el) return false;
     }
     // Focus handlers can change the draft synchronously.
-    if (getElementText(el) !== expectedText) return false;
+    if (!canReplace(el) || getElementText(el) !== expectedText) return false;
 
     if (el instanceof window.HTMLTextAreaElement || el instanceof window.HTMLInputElement) {
       const proto =
@@ -149,5 +189,5 @@ export function createEditors(window: Window & typeof globalThis, document: Docu
     return true;
   }
 
-  return { isEditableElement, getEditor, getFocusedEditor, getElementText, setElementText };
+  return { canReplace, prepareText, isEditableElement, getEditor, getFocusedEditor, getElementText, setElementText };
 }

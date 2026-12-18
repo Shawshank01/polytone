@@ -1,3 +1,4 @@
+import { parseBaseUrl } from '../providers/openai';
 import { DEFAULT_CONFIG, type Config, type KeyField } from '../config';
 import { testProviderConnection } from '../providers';
 import type { Session } from '../session';
@@ -38,30 +39,65 @@ export function bindSettings(session: Session, toolbar: Toolbar) {
   }
 
   cfgProvider.addEventListener('change', toggleProviderFields);
-  settingsFields.addEventListener('input', invalidateTestStatus);
+  settingsFields.addEventListener('input', invalidateTestStatus, true);
+
+  const baseUrl = control<HTMLInputElement>('cfg-openai-url');
+  let snapshot = state.config;
+  let editedKeys: Partial<Pick<Config, KeyField>> = {};
+  let keyOrigin: string | undefined;
+
+  function currentOrigin() {
+    try { return parseBaseUrl(baseUrl.value).origin; } catch { return undefined; }
+  }
+
+  function updateKeyButtons() {
+    for (const button of keyButtons) {
+      const key = button.dataset.configKey as KeyField;
+      button.textContent = (editedKeys[key] ?? snapshot[key]) ? 'Change API key' : 'Enter API key';
+    }
+  }
+
+  baseUrl.addEventListener('input', () => {
+    if (keyOrigin && currentOrigin() !== keyOrigin) {
+      editedKeys.openaiApiKey = '';
+      keyOrigin = undefined;
+      updateKeyButtons();
+      setTestStatus('info', 'Server changed. Enter a new key if required.');
+    }
+  });
 
   for (const button of keyButtons) {
-    button.addEventListener('click', () => {
-      const input = uiDocument.createElement('input');
-      input.id = button.id;
-      input.type = 'password';
-      input.autocomplete = 'off';
-      input.value = state.config[button.dataset.configKey as KeyField];
-      button.replaceWith(input);
-      input.focus();
-      input.select();
+    button.addEventListener('click', event => {
+      if (!event.isTrusted) return;
+      const key = button.dataset.configKey as KeyField;
+      const destination = key === 'openaiApiKey' ? currentOrigin() : key.replace('ApiKey', '');
+      if (!destination) {
+        setTestStatus('error', 'Enter a valid HTTPS or local API base URL first.');
+        return;
+      }
+      // Browser chrome keeps paste and keystroke events out of the embedding page.
+      const value = uiDocument.defaultView!.prompt(
+        `Polytone — API key for ${destination}\nInput is visible. Leave blank to remove the key, or cancel to keep it.`
+      );
+      if (value === null) return;
+      editedKeys[key] = value.trim();
+      if (key === 'openaiApiKey') keyOrigin = destination;
+      invalidateTestStatus();
+      updateKeyButtons();
     });
   }
 
   btnSettings.addEventListener('click', () => {
-    cfgProvider.value = state.config.provider;
-    for (const button of keyButtons) {
-      button.textContent = state.config[button.dataset.configKey as KeyField] ? 'Change API key' : 'Enter API key';
-    }
+    snapshot = state.config;
+    editedKeys = {};
+    baseUrl.value = snapshot.openaiBaseUrl;
+    keyOrigin = currentOrigin();
+    if (!keyOrigin) editedKeys.openaiApiKey = '';
+    cfgProvider.value = snapshot.provider;
+    updateKeyButtons();
     control<HTMLInputElement>('cfg-cohere-model').value = state.config.cohereModel;
     control<HTMLInputElement>('cfg-gemini-model').value = state.config.geminiModel;
     control<HTMLInputElement>('cfg-vertex-model').value = state.config.vertexModel;
-    control<HTMLInputElement>('cfg-openai-url').value = state.config.openaiBaseUrl;
     control<HTMLInputElement>('cfg-openai-model').value = state.config.openaiModel;
     control<HTMLTextAreaElement>('cfg-custom-prompt').value = state.config.customTonePrompt;
     control<HTMLInputElement>('cfg-intercept-enter').checked = state.config.interceptEnter;
@@ -72,19 +108,15 @@ export function bindSettings(session: Session, toolbar: Toolbar) {
   });
 
   function readModalConfig() {
-    const editedKeys: Partial<Pick<Config, KeyField>> = {};
-    for (const button of keyButtons) {
-      const field = control<HTMLInputElement | HTMLButtonElement>(button.id);
-      if (field !== button) editedKeys[button.dataset.configKey as KeyField] = field.value.trim();
-    }
+    if (!keyOrigin || keyOrigin !== currentOrigin()) editedKeys.openaiApiKey = '';
     return {
-      ...state.config,
+      ...snapshot,
       ...editedKeys,
       provider: cfgProvider.value as Config['provider'],
       cohereModel: control<HTMLInputElement>('cfg-cohere-model').value.trim() || DEFAULT_CONFIG.cohereModel,
       geminiModel: control<HTMLInputElement>('cfg-gemini-model').value.trim() || DEFAULT_CONFIG.geminiModel,
       vertexModel: control<HTMLInputElement>('cfg-vertex-model').value.trim() || DEFAULT_CONFIG.vertexModel,
-      openaiBaseUrl: control<HTMLInputElement>('cfg-openai-url').value.trim() || DEFAULT_CONFIG.openaiBaseUrl,
+      openaiBaseUrl: baseUrl.value.trim() || DEFAULT_CONFIG.openaiBaseUrl,
       openaiModel: control<HTMLInputElement>('cfg-openai-model').value.trim() || DEFAULT_CONFIG.openaiModel,
       customTonePrompt: control<HTMLTextAreaElement>('cfg-custom-prompt').value,
       interceptEnter: control<HTMLInputElement>('cfg-intercept-enter').checked
@@ -94,13 +126,9 @@ export function bindSettings(session: Session, toolbar: Toolbar) {
   function closeSettingsModal() {
     if (settingsFields.disabled) return;
     modalBackdrop.classList.remove('open');
-    for (const button of keyButtons) {
-      const field = control<HTMLInputElement | HTMLButtonElement>(button.id);
-      if (field !== button) {
-        field.value = '';
-        field.replaceWith(button);
-      }
-    }
+    editedKeys = {};
+    snapshot = state.config;
+    void session.refreshConfig().then(toolbar.menus.refresh);
     invalidateTestStatus();
     if (state.activeInput?.isConnected && isEditableElement(state.activeInput)) {
       state.activeInput.focus();
@@ -119,6 +147,8 @@ export function bindSettings(session: Session, toolbar: Toolbar) {
     setTestStatus('info', 'Testing API connection...');
     const startedAt = performance.now();
     try {
+      await storage.checkCurrent(snapshot);
+      if (revision !== testRevision) return;
       const message = await testProviderConnection(draftCfg);
       if (revision === testRevision) {
         const elapsed = Math.round(performance.now() - startedAt);
@@ -145,10 +175,11 @@ export function bindSettings(session: Session, toolbar: Toolbar) {
     invalidateTestStatus();
     settingsFields.disabled = true;
     try {
-      await storage.saveConfig(draft);
+      if (draft.provider === 'openai') parseBaseUrl(draft.openaiBaseUrl);
+      await storage.saveConfig(draft, snapshot);
       state.config = draft;
-    } catch {
-      setTestStatus('error', 'Could not save settings. Try again.');
+    } catch (error) {
+      setTestStatus('error', error instanceof Error ? error.message : 'Could not save settings. Try again.');
       return;
     } finally {
       settingsFields.disabled = false;

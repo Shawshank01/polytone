@@ -23,7 +23,19 @@ export async function createSession(window: Window & typeof globalThis, document
   };
   const view = createView(document);
   const editors = createEditors(window, document, view);
-  return { window, document, state, storage, view, editors };
+  async function refreshConfig() {
+    if (!storage.canPersist) return true;
+    const previous = state.config;
+    await storage.flush();
+    const latest = await storage.loadConfig();
+    if (state.config !== previous) return false;
+    if (!storage.canPersist) {
+      view.showToast('Settings unavailable. Reload before using saved credentials.');
+    }
+    state.config = latest;
+    return storage.canPersist;
+  }
+  return { window, document, state, storage, view, editors, refreshConfig };
 }
 
 export type Session = Awaited<ReturnType<typeof createSession>>;

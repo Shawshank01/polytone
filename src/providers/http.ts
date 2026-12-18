@@ -2,17 +2,24 @@ export async function crossOriginRequest<T>(method: 'GET' | 'POST', url: string,
   const payload = body === undefined ? undefined : JSON.stringify(body);
   if (typeof GM !== 'undefined' && typeof GM.xmlHttpRequest === 'function') {
     const res = await new Promise<GMResponse>((resolve, reject) => {
-      GM.xmlHttpRequest({
-        method,
-        url,
-        headers,
-        ...(payload === undefined ? {} : { data: payload }),
-        responseType: 'text',
-        timeout: 30000,
-        onerror: () => reject(new Error('Network request failed')),
-        ontimeout: () => reject(new Error('API request timed out (30s)')),
-        onabort: () => reject(new Error('API request was canceled'))
-      }).then(resolve, reject);
+      const failed = () => reject(new Error('Network request failed'));
+      try {
+        GM.xmlHttpRequest({
+          method,
+          anonymous: true,
+          redirect: 'error',
+          url,
+          headers,
+          ...(payload === undefined ? {} : { data: payload }),
+          responseType: 'text',
+          timeout: 30000,
+          onerror: failed,
+          ontimeout: () => reject(new Error('API request timed out (30s)')),
+          onabort: () => reject(new Error('API request was canceled'))
+        }).then(resolve, failed);
+      } catch {
+        failed();
+      }
     });
     return parseResponse(res.status, res.responseText) as T;
   }
@@ -24,12 +31,15 @@ export async function crossOriginRequest<T>(method: 'GET' | 'POST', url: string,
       method,
       headers,
       body: payload,
+      redirect: 'error',
+      credentials: 'omit',
       signal: controller.signal
     });
     return parseResponse(res.status, await res.text()) as T;
   } catch (err) {
     if (controller.signal.aborted) throw new Error('API request timed out (30s)');
-    throw err;
+    if (err instanceof Error && 'status' in err) throw err;
+    throw new Error('Network request failed or invalid response');
   } finally {
     clearTimeout(timer);
   }
@@ -37,7 +47,7 @@ export async function crossOriginRequest<T>(method: 'GET' | 'POST', url: string,
 
 function parseResponse(status: number, body: string): unknown {
   if (status < 200 || status >= 300) {
-    throw Object.assign(new Error(`HTTP ${status}: ${(body || '').slice(0, 200)}`), { status });
+    throw Object.assign(new Error(`HTTP ${status}`), { status });
   }
   try {
     return JSON.parse(body);
@@ -46,8 +56,12 @@ function parseResponse(status: number, body: string): unknown {
   }
 }
 
-export function requireText(result: unknown, provider: string, truncated: boolean) {
-  if (truncated) throw new Error(`${provider} response was cut off`);
+export function requireText(result: unknown, provider: string, reason: string | undefined, success: string[]) {
+  // Some compatible servers omit finish reasons. Reject any explicit non-success.
+  if (reason !== undefined && !success.includes(reason)) {
+    if (['length', 'MAX_TOKENS', 'max_tokens'].includes(reason)) throw new Error(`${provider} response was cut off`);
+    throw new Error(`${provider} did not complete the rewrite`);
+  }
   if (typeof result !== 'string' || !result.trim()) {
     throw new Error(`${provider} did not return valid text`);
   }

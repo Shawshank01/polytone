@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIG, TARGET_LANGUAGES, TONE_PRESETS, type Config } from './config';
+import { DEFAULT_CONFIG, TARGET_LANGUAGES, TONE_PRESETS, type Config, type QuickSetting } from './config';
 
 export function createStorage() {
   const CONFIG_KEY = 'ai_rewriter_cfg';
@@ -9,15 +9,22 @@ export function createStorage() {
     if (!canPersistConfig) return { ...DEFAULT_CONFIG };
     let raw;
     try {
-      raw = await GM.getValue(CONFIG_KEY, null);
+      const [settings, tone, language] = await Promise.all([
+        GM.getValue(CONFIG_KEY, null),
+        GM.getValue('polytone.activeTone', null),
+        GM.getValue('polytone.targetLang', null)
+      ]);
+      raw = { settings, tone, language };
     } catch {
       // Preserve existing settings if the extension cannot read them.
       canPersistConfig = false;
       return { ...DEFAULT_CONFIG };
     }
     try {
-      const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const parsed: unknown = typeof raw.settings === 'string' ? JSON.parse(raw.settings) : raw.settings;
       const loaded = { ...DEFAULT_CONFIG, ...(typeof parsed === 'object' && parsed) } as Config;
+      if (typeof raw.tone === 'string' && Object.hasOwn(TONE_PRESETS, raw.tone)) loaded.activeTone = raw.tone as Config['activeTone'];
+      if (typeof raw.language === 'string' && TARGET_LANGUAGES.includes(raw.language)) loaded.targetLang = raw.language;
       for (const [key, value] of Object.entries(DEFAULT_CONFIG)) {
         if (typeof loaded[key as keyof Config] !== typeof value) Object.assign(loaded, { [key]: value });
       }
@@ -34,7 +41,26 @@ export function createStorage() {
 
   let pendingSave = Promise.resolve();
 
-  function saveConfig(cfg: Config) {
+  // Keep quick preferences separate so even simultaneous writes cannot restore credentials.
+  function saveQuickSetting(key: QuickSetting, value: string) {
+    if (!canPersistConfig) return Promise.resolve();
+    const saved = pendingSave.then(() => GM.setValue(`polytone.${key}`, value));
+    pendingSave = saved.catch(() => {});
+    return saved;
+  }
+
+  async function checkCurrent(snapshot: Config) {
+    if (!canPersistConfig) return;
+    await pendingSave;
+    const latest = await loadConfig();
+    if (!canPersistConfig || Object.keys(DEFAULT_CONFIG).some(key =>
+      key !== 'activeTone' && key !== 'targetLang' && latest[key as keyof Config] !== snapshot[key as keyof Config])) {
+      throw new Error('Settings changed or are unavailable. Reopen settings and try again.');
+    }
+  }
+
+  async function saveConfig(cfg: Config, snapshot?: Config) {
+    if (snapshot) await checkCurrent(snapshot);
     if (!canPersistConfig) return Promise.resolve();
     const serialized = JSON.stringify(cfg);
     const saved = pendingSave.then(() => GM.setValue(CONFIG_KEY, serialized));
@@ -42,5 +68,5 @@ export function createStorage() {
     return saved;
   }
 
-  return { loadConfig, saveConfig, get canPersist() { return canPersistConfig; } };
+  return { loadConfig, saveConfig, saveQuickSetting, checkCurrent, flush: () => pendingSave, get canPersist() { return canPersistConfig; } };
 }

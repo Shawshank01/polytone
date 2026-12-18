@@ -46,5 +46,5 @@ export async function rewrite(systemPrompt: string, userText: string, cfg: Confi
     : typeof contentBlocks === 'string'
       ? contentBlocks
       : '';
-  return requireText(result, 'Cohere', ['MAX_TOKENS', 'max_tokens'].includes(data?.finish_reason ?? ''));
+  return requireText(result, 'Cohere', data?.finish_reason, ['COMPLETE', 'complete']);
 }

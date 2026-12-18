@@ -5,16 +5,26 @@ interface OpenAIResponse {
   choices?: { message?: { content?: string }; finish_reason?: string }[];
 }
 
-function openaiRequestConfig(cfg: Config) {
+export function parseBaseUrl(value: string) {
   let url;
   try {
-    url = new URL(cfg.openaiBaseUrl.trim() || DEFAULT_CONFIG.openaiBaseUrl);
+    url = new URL(value.trim() || DEFAULT_CONFIG.openaiBaseUrl);
   } catch {
     throw new Error('Please enter a full HTTP or HTTPS API Base URL');
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error('Please enter a full HTTP or HTTPS API Base URL');
   }
+  const local = /^(localhost|127(?:\.\d+){3}|\[::1\])$/.test(url.hostname);
+  if (url.protocol === 'http:' && !local) throw new Error('Remote API servers require HTTPS.');
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error('Use a base URL without credentials, query parameters or fragments.');
+  }
+  return url;
+}
+
+function openaiRequestConfig(cfg: Config) {
+  const url = parseBaseUrl(cfg.openaiBaseUrl);
   const apiKey = cfg.openaiApiKey.trim();
   if (url.hostname === 'api.openai.com' && !apiKey) {
     throw new Error('Please click the gear icon to enter your OpenAI API Key first');
@@ -56,5 +66,5 @@ export async function rewrite(systemPrompt: string, userText: string, cfg: Confi
 
   const data = await crossOriginRequest<OpenAIResponse>('POST', url.href, headers, body);
   const choice = data?.choices?.[0];
-  return requireText(choice?.message?.content, 'OpenAI-compatible API', choice?.finish_reason === 'length');
+  return requireText(choice?.message?.content, 'OpenAI-compatible API', choice?.finish_reason, ['stop']);
 }

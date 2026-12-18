@@ -96,6 +96,15 @@ export function bindEvents(session: Session, toolbar: Toolbar,
     state.composingInput = null;
   }, true);
 
+  async function refreshSettings() {
+    if (document.hidden || modalBackdrop.classList.contains('open')) return;
+    await session.refreshConfig();
+    menus.refresh();
+  }
+  window.addEventListener('focus', refreshSettings);
+  document.addEventListener('visibilitychange', refreshSettings);
+  window.addEventListener('pageshow', refreshSettings);
+
   window.addEventListener('scroll', schedulePositionUpdate, true);
   window.addEventListener('resize', schedulePositionUpdate);
 
@@ -130,6 +139,7 @@ export function bindEvents(session: Session, toolbar: Toolbar,
         !e.altKey &&
         !e.metaKey &&
         getEditor(e.composedPath()[0]) === state.activeInput &&
+        session.editors.canReplace(state.activeInput) &&
         getElementText(state.activeInput).trim()
       ) {
         e.preventDefault();

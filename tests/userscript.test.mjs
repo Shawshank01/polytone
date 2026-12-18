@@ -28,6 +28,7 @@ test('Safari Userscripts can compile the bundle with destructured API grants', (
 const { outputFiles } = await build({
   stdin: {
     contents: `
+      export { createEditors, isSensitiveField } from './src/editors';
       export { bindRewrite } from './src/rewrite';
       export { createStorage } from './src/storage';
       export { callProviderAPI, testProviderConnection } from './src/providers';
@@ -41,21 +42,19 @@ const { outputFiles } = await build({
   write: false
 });
 
-async function harness(settings, response) {
+async function harness(settings, response, status = 200) {
   const requests = [];
-  let saved = JSON.stringify(settings);
+  const saved = new Map([['ai_rewriter_cfg', JSON.stringify(settings)]]);
   const GM = {
     async getValue(key) {
-      assert.equal(key, 'ai_rewriter_cfg');
-      return saved;
+      return saved.get(key) ?? null;
     },
     async setValue(key, value) {
-      assert.equal(key, 'ai_rewriter_cfg');
-      saved = value;
+      saved.set(key, value);
     },
     async xmlHttpRequest(request) {
       requests.push(request);
-      return { status: 200, responseText: JSON.stringify(response) };
+      return { status, responseText: JSON.stringify(response) };
     }
   };
   const context = { GM, URL };
@@ -145,7 +144,10 @@ test('truncated responses cannot overwrite a draft', async () => {
 
 test('completion feedback follows the latest rewrite and respects reduced motion', async () => {
   const { config, bindRewrite } = await harness({ provider: 'gemini', geminiApiKey: 'test' }, google);
-  let draft = 'Draft';
+  let draft = '  Draft\n';
+  let undo;
+  let rejectEdit = false;
+  const messages = [];
   let reduced = false;
   let animations = 0;
   let cancelled = false;
@@ -161,26 +163,29 @@ test('completion feedback follows the latest rewrite and respects reduced motion
     textContent: '✨ Polish', addEventListener() {},
     classList: { add() {}, remove() {} }
   };
-  const btnUndo = { style: {}, addEventListener() {} };
+  const btnUndo = { style: {}, addEventListener(_, handler) { undo = handler; } };
   const { executeRewrite, clearCompletion } = bindRewrite({
+    async refreshConfig() {},
     state: { activeInput: input, config },
     window: {
       matchMedia: () => ({ matches: reduced }),
       setTimeout(fn, delay) { timers.set(fn, delay); return fn; },
       clearTimeout(fn) { timers.delete(fn); }
     },
-    view: { shadow: {}, btnRun, btnUndo, showToast: assert.fail },
+    view: { shadow: {}, btnRun, btnUndo, showToast: message => messages.push(message) },
     editors: {
+      canReplace: () => true, prepareText: (_, text) => text,
       getElementText: () => draft,
-      async setElementText(_, value) { draft = value; return true; }
+      async setElementText(_, value) { if (!rejectEdit) draft = value; return true; }
     }
-  }, { isCurrentEditor: () => true, updatePillPosition() {}, schedulePositionUpdate() {} });
+  }, { menus: { refresh() {} }, isCurrentEditor: () => true, updatePillPosition() {}, schedulePositionUpdate() {} });
 
   await executeRewrite();
   assert.equal(btnRun.textContent, '✓ Polished');
   assert.equal(btnRun.disabled, false);
   assert.equal(btnUndo.style.display, '');
   assert.equal(animations, 1);
+  assert.equal(draft, '  Edited\n');
   reduced = true;
   const repeat = executeRewrite();
   assert.equal(cancelled, true);
@@ -192,4 +197,86 @@ test('completion feedback follows the latest rewrite and respects reduced motion
   assert.equal(timers.get(clearCompletion), 2000);
   clearCompletion();
   assert.equal(btnRun.textContent, '✨ Polish');
+  reduced = false;
+  input.animate = () => { throw new Error('unsupported'); };
+  await executeRewrite();
+  assert.equal(btnRun.textContent, '✓ No changes needed');
+  assert.deepEqual(messages, []);
+  rejectEdit = true;
+  await undo();
+  assert.match(messages.pop(), /could not restore/);
+  rejectEdit = false;
+  await undo();
+  assert.equal(messages.pop(), 'Original text restored');
+  assert.equal(draft, '  Draft\n');
+});
+
+test('quick preferences cannot restore deleted keys and outdated settings cannot be saved', async () => {
+  const { config, createStorage, storage } = await harness({ openaiApiKey: 'old' });
+  const other = createStorage();
+  const stale = await other.loadConfig();
+  await storage.saveConfig({ ...config, openaiApiKey: '' }, config);
+  await other.saveQuickSetting('activeTone', 'slang');
+  await other.saveQuickSetting('targetLang', 'Deutsch');
+  await assert.rejects(other.saveConfig(stale, stale), /Settings changed/);
+  const updated = await storage.loadConfig();
+  assert.equal(updated.openaiApiKey, '');
+  assert.equal(updated.activeTone, 'slang');
+  assert.equal(updated.targetLang, 'Deutsch');
+});
+
+test('reject unsafe base URLs before sending a key or draft, allow loopback', async () => {
+  const { config, requests, callProviderAPI, testProviderConnection } = await harness(
+    { provider: 'openai', openaiApiKey: 'dummy' }, { choices: [{ message: { content: 'ok' } }] }
+  );
+  for (const openaiBaseUrl of ['http://example.org', 'http://127.0.0.1.example.org', 'https://user:pass@example.org', 'https://example.org?token=x']) {
+    const cfg = { ...config, openaiBaseUrl };
+    await assert.rejects(testProviderConnection(cfg));
+    await assert.rejects(callProviderAPI('test', 'draft', cfg));
+  }
+  assert.equal(requests.length, 0);
+  for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+    await callProviderAPI('test', 'draft', { ...config, openaiBaseUrl: 'http://' + host + ':8080/v1' });
+    assert.equal(requests.at(-1).redirect, 'error');
+    assert.equal(requests.at(-1).anonymous, true);
+  }
+});
+
+test('reject incomplete responses even when they contain partial text', async () => {
+  for (const [provider, response] of Object.entries({
+    openai: { choices: [{ message: { content: 'partial' }, finish_reason: 'content_filter' }] },
+    cohere: { message: { content: 'partial' }, finish_reason: 'ERROR' },
+    gemini: { candidates: [{ ...google.candidates[0], finishReason: 'SAFETY' }] },
+    vertex: { candidates: [{ ...google.candidates[0], finishReason: 'RECITATION' }] }
+  })) {
+    const { config, callProviderAPI } = await harness({ provider, [provider + 'ApiKey']: 'dummy' }, response);
+    await assert.rejects(callProviderAPI('test', 'draft', config), /did not complete/);
+  }
+});
+
+test('exclude sensitive fields and protect formatted drafts and input limits', async () => {
+  const { createEditors, isSensitiveField } = await harness({});
+  class HTMLElement {
+    getAttribute() { return null; }
+    matches() { return false; }
+  }
+  class HTMLInputElement extends HTMLElement { type = 'text'; maxLength = 6; }
+  class HTMLTextAreaElement extends HTMLElement {}
+  const editors = createEditors({ HTMLElement, HTMLInputElement, HTMLTextAreaElement }, {}, {});
+  for (const hint of ['one-time-code', 'cc-number', 'new-password', 'authToken', 'recovery_code', 'API key', 'verificationCode', 'CVV']) {
+    assert.equal(isSensitiveField({ getAttribute: name => name === 'name' ? hint : null }), true, hint);
+  }
+  const input = new HTMLInputElement();
+  assert.equal(editors.canReplace(input), true);
+  assert.equal(editors.prepareText(input, 'hi\r\nok'), 'hi ok');
+  assert.throws(() => editors.prepareText(input, 'too long'), /limit/);
+  const el = Object.assign(new HTMLElement(), { isContentEditable: true, querySelector: () => ({}) });
+  assert.equal(editors.canReplace(el), false);
+});
+
+test('HTTP errors never echo provider response bodies into the UI', async () => {
+  const { config, callProviderAPI } = await harness(
+    { provider: 'openai', openaiApiKey: 'dummy' }, { error: 'dummy and private draft' }, 401
+  );
+  await assert.rejects(callProviderAPI('test', 'draft', config), { message: 'HTTP 401' });
 });

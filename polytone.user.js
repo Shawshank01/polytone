@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.3.3
+// @version      0.4.0
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -16,6 +16,8 @@
 // @connect      api.openai.com
 // @connect      api.cohere.com
 // @connect      *
+// @sandbox      DOM
+// @inject-into  content
 // @run-at       document-end
 // ==/UserScript==
 (() => {
@@ -178,14 +180,21 @@ function createStorage() {
     if (!canPersistConfig) return { ...DEFAULT_CONFIG };
     let raw;
     try {
-      raw = await GM.getValue(CONFIG_KEY, null);
+      const [settings, tone, language] = await Promise.all([
+        GM.getValue(CONFIG_KEY, null),
+        GM.getValue("polytone.activeTone", null),
+        GM.getValue("polytone.targetLang", null)
+      ]);
+      raw = { settings, tone, language };
     } catch {
       canPersistConfig = false;
       return { ...DEFAULT_CONFIG };
     }
     try {
-      const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+      const parsed = typeof raw.settings === "string" ? JSON.parse(raw.settings) : raw.settings;
       const loaded = { ...DEFAULT_CONFIG, ...typeof parsed === "object" && parsed };
+      if (typeof raw.tone === "string" && Object.hasOwn(TONE_PRESETS, raw.tone)) loaded.activeTone = raw.tone;
+      if (typeof raw.language === "string" && TARGET_LANGUAGES.includes(raw.language)) loaded.targetLang = raw.language;
       for (const [key, value] of Object.entries(DEFAULT_CONFIG)) {
         if (typeof loaded[key] !== typeof value) Object.assign(loaded, { [key]: value });
       }
@@ -200,7 +209,23 @@ function createStorage() {
     }
   }
   let pendingSave = Promise.resolve();
-  function saveConfig(cfg) {
+  function saveQuickSetting(key, value) {
+    if (!canPersistConfig) return Promise.resolve();
+    const saved = pendingSave.then(() => GM.setValue(`polytone.${key}`, value));
+    pendingSave = saved.catch(() => {
+    });
+    return saved;
+  }
+  async function checkCurrent(snapshot) {
+    if (!canPersistConfig) return;
+    await pendingSave;
+    const latest = await loadConfig();
+    if (!canPersistConfig || Object.keys(DEFAULT_CONFIG).some((key) => key !== "activeTone" && key !== "targetLang" && latest[key] !== snapshot[key])) {
+      throw new Error("Settings changed or are unavailable. Reopen settings and try again.");
+    }
+  }
+  async function saveConfig(cfg, snapshot) {
+    if (snapshot) await checkCurrent(snapshot);
     if (!canPersistConfig) return Promise.resolve();
     const serialized = JSON.stringify(cfg);
     const saved = pendingSave.then(() => GM.setValue(CONFIG_KEY, serialized));
@@ -208,7 +233,7 @@ function createStorage() {
     });
     return saved;
   }
-  return { loadConfig, saveConfig, get canPersist() {
+  return { loadConfig, saveConfig, saveQuickSetting, checkCurrent, flush: () => pendingSave, get canPersist() {
     return canPersistConfig;
   } };
 }
@@ -408,23 +433,37 @@ var TEXT_INPUT_TYPES = ["text", "search", "email", "url"];
 var LEXICAL_EDITOR_SELECTOR = '[data-lexical-editor="true"]';
 var DRAFT_EDITOR_SELECTOR = '.public-DraftEditor-content, [data-testid^="tweetTextarea_"]';
 var QUILL_EDITOR_SELECTOR = ".ql-editor";
+function isSensitiveField(el) {
+  const hints = ["autocomplete", "name", "id", "placeholder", "aria-label", "data-testid"].map((name) => el.getAttribute(name) || "");
+  if ("labels" in el) {
+    for (const label of el.labels ?? []) hints.push(label.textContent ?? "");
+  }
+  for (const id of el.getAttribute("aria-labelledby")?.split(/\s+/) ?? []) {
+    hints.push(el.ownerDocument.getElementById(id)?.textContent ?? "");
+  }
+  return hints.some((hint) => {
+    const words = hint.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ");
+    return /\b(?:pass\s*(?:word|code|phrase)|passwd|pwd|pin|otp|totp|2fa|mfa|one\s*time(?:\s*code)?)\b/i.test(words) || /\b(?:verification|security|auth|recovery|backup|confirmation|login|sms)\s*code\b/i.test(words) || /\b(?:(?:credit|debit)\s*card|card\s*(?:no|number|expiry|expiration|cvc|cvv)|cc\s*(?:name|number|exp|csc|type|given|family|additional)|cvc|cvv|csc)\b/i.test(words) || /\b(?:(?:auth|access|refresh|api|bearer)?\s*token|(?:private|api|secret|recovery)\s*key|secret|seed\s*phrase|recovery\s*phrase)\b/i.test(words);
+  });
+}
 function createEditors(window2, document2, view) {
   const { shadow, uiWindow } = view;
   function isEditableElement(el) {
     if (!(el instanceof window2.HTMLElement)) return false;
+    if (!(el instanceof window2.HTMLTextAreaElement || el instanceof window2.HTMLInputElement || el.isContentEditable)) return false;
+    if (isSensitiveField(el)) return false;
     if (el instanceof window2.HTMLTextAreaElement) return !el.matches(":disabled") && !el.readOnly;
     if (el instanceof window2.HTMLInputElement) {
       return TEXT_INPUT_TYPES.includes(el.type) && !el.matches(":disabled") && !el.readOnly;
     }
-    if (el.isContentEditable) return true;
-    return false;
+    return true;
   }
   function getEditor(target) {
     if (!isEditableElement(target)) return null;
     let el = target;
     if (el instanceof window2.HTMLInputElement || el instanceof window2.HTMLTextAreaElement) return el;
     while (el.isContentEditable && el.parentElement?.isContentEditable) el = el.parentElement;
-    return el;
+    return isSensitiveField(el) ? null : el;
   }
   function getFocusedEditor(observeRoot) {
     if (shadow.activeElement instanceof uiWindow.HTMLTextAreaElement && shadow.activeElement.classList.contains("comment-text")) return shadow.activeElement;
@@ -451,6 +490,23 @@ function createEditors(window2, document2, view) {
       }
     }
     return el.innerText ?? el.textContent ?? "";
+  }
+  function canReplace(el) {
+    if (!isEditableElement(el)) return false;
+    if (el instanceof window2.HTMLInputElement || el instanceof window2.HTMLTextAreaElement) return true;
+    if (el.querySelector('a, img, video, audio, svg, iframe, [contenteditable="false"], [data-mention], strong, em, b, i, u, s, code, pre, blockquote, li, table, mark, sub, sup, h1, h2, h3, h4, h5, h6, hr, [data-lexical-decorator]')) return false;
+    if (el.matches(LEXICAL_EDITOR_SELECTOR) || el.closest(DRAFT_EDITOR_SELECTOR) || el.matches(QUILL_EDITOR_SELECTOR)) {
+      return !el.querySelector('[style*="font-weight"], [style*="font-style"], [style*="text-decoration"], [style*="color"]');
+    }
+    return !el.querySelector(":not(div, p, br), [style], [class], [id], [role]");
+  }
+  function prepareText(el, value) {
+    value = value.replace(/\r\n?/g, "\n");
+    if (el instanceof window2.HTMLInputElement) value = value.replace(/\n+/g, " ");
+    if ((el instanceof window2.HTMLInputElement || el instanceof window2.HTMLTextAreaElement) && el.maxLength >= 0 && value.length > el.maxLength) {
+      throw new Error(`The rewrite exceeds this field’s ${el.maxLength}-character limit.`);
+    }
+    return value;
   }
   async function replaceManagedEditorText(el, newText, expectedText, usePaste) {
     const selection = window2.getSelection();
@@ -485,7 +541,7 @@ function createEditors(window2, document2, view) {
       el.focus();
       if (getFocusedEditor() !== el) return false;
     }
-    if (getElementText(el) !== expectedText) return false;
+    if (!canReplace(el) || getElementText(el) !== expectedText) return false;
     if (el instanceof window2.HTMLTextAreaElement || el instanceof window2.HTMLInputElement) {
       const proto = el instanceof window2.HTMLTextAreaElement ? window2.HTMLTextAreaElement.prototype : window2.HTMLInputElement.prototype;
       const nativeSetter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
@@ -527,7 +583,7 @@ function createEditors(window2, document2, view) {
     }));
     return true;
   }
-  return { isEditableElement, getEditor, getFocusedEditor, getElementText, setElementText };
+  return { canReplace, prepareText, isEditableElement, getEditor, getFocusedEditor, getElementText, setElementText };
 }
 
 // src/session.ts
@@ -542,7 +598,19 @@ async function createSession(window2, document2) {
   };
   const view = createView(document2);
   const editors = createEditors(window2, document2, view);
-  return { window: window2, document: document2, state, storage, view, editors };
+  async function refreshConfig() {
+    if (!storage.canPersist) return true;
+    const previous = state.config;
+    await storage.flush();
+    const latest = await storage.loadConfig();
+    if (state.config !== previous) return false;
+    if (!storage.canPersist) {
+      view.showToast("Settings unavailable. Reload before using saved credentials.");
+    }
+    state.config = latest;
+    return storage.canPersist;
+  }
+  return { window: window2, document: document2, state, storage, view, editors, refreshConfig };
 }
 
 // src/ui/menus.ts
@@ -550,6 +618,7 @@ function createMenus(session, updatePillPosition) {
   const { state, storage, editors } = session;
   const { control, uiDocument, uiWindow, shadow, showToast } = session.view;
   const { isEditableElement } = editors;
+  const refreshers = [];
   let openQuickMenu = null;
   function closeQuickMenu(restoreFocus = false) {
     if (!openQuickMenu) return;
@@ -576,7 +645,7 @@ function createMenus(session, updatePillPosition) {
     state.config = { ...state.config, [key]: value };
     if (state.activeInput?.isConnected && isEditableElement(state.activeInput)) state.activeInput.focus();
     updatePillPosition();
-    storage.saveConfig(state.config).catch(() => showToast("Could not save settings. This change applies to this tab."));
+    storage.saveQuickSetting(key, value).catch(() => showToast("Could not save settings. This change applies to this tab."));
   }
   function initialiseQuickMenu(id, key, label, entries) {
     const trigger = control(id);
@@ -603,7 +672,9 @@ function createMenus(session, updatePillPosition) {
       });
       menu.appendChild(choice);
     }
-    updateSelection(state.config[key], entries.find(([value]) => value === state.config[key])?.[1] ?? state.config[key]);
+    const refresh = () => updateSelection(state.config[key], entries.find(([value]) => value === state.config[key])?.[1] ?? state.config[key]);
+    refreshers.push(refresh);
+    refresh();
     function openMenu() {
       if (openQuickMenu === picker) return;
       closeQuickMenu();
@@ -645,7 +716,7 @@ function createMenus(session, updatePillPosition) {
   }
   initialiseQuickMenu("quick-lang", "targetLang", "Target language", TARGET_LANGUAGES.map((lang) => [lang, lang]));
   initialiseQuickMenu("quick-tone", "activeTone", "Preset tone", Object.entries(TONE_PRESETS).map(([key, tone]) => [key, tone.name]));
-  return { closeQuickMenu, positionQuickMenu, get openQuickMenu() {
+  return { refresh: () => refreshers.forEach((refresh) => refresh()), closeQuickMenu, positionQuickMenu, get openQuickMenu() {
     return openQuickMenu;
   } };
 }
@@ -790,9 +861,10 @@ function createToolbar(session) {
   };
 }
 
-// src/providers/cohere.ts
-var cohere_exports = {};
-__export(cohere_exports, {
+// src/providers/openai.ts
+var openai_exports = {};
+__export(openai_exports, {
+  parseBaseUrl: () => parseBaseUrl,
   rewrite: () => rewrite,
   testConnection: () => testConnection
 });
@@ -802,17 +874,24 @@ async function crossOriginRequest(method, url, headers, body) {
   const payload = body === void 0 ? void 0 : JSON.stringify(body);
   if (typeof GM !== "undefined" && typeof GM.xmlHttpRequest === "function") {
     const res = await new Promise((resolve, reject) => {
-      GM.xmlHttpRequest({
-        method,
-        url,
-        headers,
-        ...payload === void 0 ? {} : { data: payload },
-        responseType: "text",
-        timeout: 3e4,
-        onerror: () => reject(new Error("Network request failed")),
-        ontimeout: () => reject(new Error("API request timed out (30s)")),
-        onabort: () => reject(new Error("API request was canceled"))
-      }).then(resolve, reject);
+      const failed = () => reject(new Error("Network request failed"));
+      try {
+        GM.xmlHttpRequest({
+          method,
+          anonymous: true,
+          redirect: "error",
+          url,
+          headers,
+          ...payload === void 0 ? {} : { data: payload },
+          responseType: "text",
+          timeout: 3e4,
+          onerror: failed,
+          ontimeout: () => reject(new Error("API request timed out (30s)")),
+          onabort: () => reject(new Error("API request was canceled"))
+        }).then(resolve, failed);
+      } catch {
+        failed();
+      }
     });
     return parseResponse(res.status, res.responseText);
   }
@@ -823,19 +902,22 @@ async function crossOriginRequest(method, url, headers, body) {
       method,
       headers,
       body: payload,
+      redirect: "error",
+      credentials: "omit",
       signal: controller.signal
     });
     return parseResponse(res.status, await res.text());
   } catch (err) {
     if (controller.signal.aborted) throw new Error("API request timed out (30s)");
-    throw err;
+    if (err instanceof Error && "status" in err) throw err;
+    throw new Error("Network request failed or invalid response");
   } finally {
     clearTimeout(timer);
   }
 }
 function parseResponse(status, body) {
   if (status < 200 || status >= 300) {
-    throw Object.assign(new Error(`HTTP ${status}: ${(body || "").slice(0, 200)}`), { status });
+    throw Object.assign(new Error(`HTTP ${status}`), { status });
   }
   try {
     return JSON.parse(body);
@@ -843,16 +925,85 @@ function parseResponse(status, body) {
     throw new Error("API returned invalid JSON");
   }
 }
-function requireText(result, provider, truncated) {
-  if (truncated) throw new Error(`${provider} response was cut off`);
+function requireText(result, provider, reason, success) {
+  if (reason !== void 0 && !success.includes(reason)) {
+    if (["length", "MAX_TOKENS", "max_tokens"].includes(reason)) throw new Error(`${provider} response was cut off`);
+    throw new Error(`${provider} did not complete the rewrite`);
+  }
   if (typeof result !== "string" || !result.trim()) {
     throw new Error(`${provider} did not return valid text`);
   }
   return result.trim();
 }
 
-// src/providers/cohere.ts
+// src/providers/openai.ts
+function parseBaseUrl(value) {
+  let url;
+  try {
+    url = new URL(value.trim() || DEFAULT_CONFIG.openaiBaseUrl);
+  } catch {
+    throw new Error("Please enter a full HTTP or HTTPS API Base URL");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("Please enter a full HTTP or HTTPS API Base URL");
+  }
+  const local = /^(localhost|127(?:\.\d+){3}|\[::1\])$/.test(url.hostname);
+  if (url.protocol === "http:" && !local) throw new Error("Remote API servers require HTTPS.");
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error("Use a base URL without credentials, query parameters or fragments.");
+  }
+  return url;
+}
+function openaiRequestConfig(cfg) {
+  const url = parseBaseUrl(cfg.openaiBaseUrl);
+  const apiKey = cfg.openaiApiKey.trim();
+  if (url.hostname === "api.openai.com" && !apiKey) {
+    throw new Error("Please click the gear icon to enter your OpenAI API Key first");
+  }
+  const headers = { "Content-Type": "application/json" };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const model = cfg.openaiModel.trim() || DEFAULT_CONFIG.openaiModel;
+  url.pathname = url.pathname.replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
+  return { url, headers, model };
+}
 async function testConnection(cfg) {
+  const { url, headers, model } = openaiRequestConfig(cfg);
+  url.pathname = url.pathname.replace(/\/$/, "") + "/models";
+  let data;
+  try {
+    data = await crossOriginRequest("GET", url.href, headers);
+  } catch (error) {
+    if (!(error instanceof Error) || !("status" in error) || error.status !== 404) throw error;
+    return `Server reachable. It does not list models, so "${model}" could not be verified.`;
+  }
+  if (!Array.isArray(data?.data)) throw new Error("Server did not return a model list");
+  if (!data.data.some((entry) => entry?.id === model)) {
+    throw new Error(`Model "${model}" is not listed by the server`);
+  }
+  return `Model available: ${model}.`;
+}
+async function rewrite(systemPrompt, userText, cfg) {
+  const { url, headers, model } = openaiRequestConfig(cfg);
+  url.pathname = url.pathname.replace(/\/$/, "") + "/chat/completions";
+  const body = {
+    model,
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userText }
+    ]
+  };
+  const data = await crossOriginRequest("POST", url.href, headers, body);
+  const choice = data?.choices?.[0];
+  return requireText(choice?.message?.content, "OpenAI-compatible API", choice?.finish_reason, ["stop"]);
+}
+
+// src/providers/cohere.ts
+var cohere_exports = {};
+__export(cohere_exports, {
+  rewrite: () => rewrite2,
+  testConnection: () => testConnection2
+});
+async function testConnection2(cfg) {
   const apiKey = cfg.cohereApiKey.trim();
   if (!apiKey) throw new Error("Please click the gear icon to enter your Cohere API Key first");
   const model = cfg.cohereModel.trim() || DEFAULT_CONFIG.cohereModel;
@@ -864,7 +1015,7 @@ async function testConnection(cfg) {
   }
   return `Model "${model}" supports Chat.`;
 }
-async function rewrite(systemPrompt, userText, cfg) {
+async function rewrite2(systemPrompt, userText, cfg) {
   if (!cfg.cohereApiKey.trim()) {
     throw new Error("Please click the gear icon to enter your Cohere API Key first");
   }
@@ -883,14 +1034,14 @@ async function rewrite(systemPrompt, userText, cfg) {
   const data = await crossOriginRequest("POST", url, headers, body);
   const contentBlocks = data?.message?.content;
   const result = Array.isArray(contentBlocks) ? contentBlocks.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text).join("") : typeof contentBlocks === "string" ? contentBlocks : "";
-  return requireText(result, "Cohere", ["MAX_TOKENS", "max_tokens"].includes(data?.finish_reason ?? ""));
+  return requireText(result, "Cohere", data?.finish_reason, ["COMPLETE", "complete"]);
 }
 
 // src/providers/google.ts
 var google_exports = {};
 __export(google_exports, {
-  rewrite: () => rewrite2,
-  testConnection: () => testConnection2
+  rewrite: () => rewrite3,
+  testConnection: () => testConnection3
 });
 function googleRequestConfig(cfg) {
   const useVertex = cfg.provider === "vertex";
@@ -904,7 +1055,7 @@ function googleRequestConfig(cfg) {
   const modelUrl = useVertex ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}` : `https://generativelanguage.googleapis.com/v1beta/models/${model}`;
   return { modelUrl, headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, providerName };
 }
-async function testConnection2(cfg) {
+async function testConnection3(cfg) {
   const { modelUrl, headers } = googleRequestConfig(cfg);
   if (cfg.provider === "gemini") {
     const data2 = await crossOriginRequest("GET", modelUrl, headers);
@@ -917,7 +1068,7 @@ async function testConnection2(cfg) {
   if (!Number.isInteger(data?.totalTokens)) throw new Error("Vertex AI did not return a token count");
   return "Vertex AI connection verified.";
 }
-async function rewrite2(systemPrompt, userText, cfg) {
+async function rewrite3(systemPrompt, userText, cfg) {
   const { modelUrl, headers, providerName } = googleRequestConfig(cfg);
   const url = `${modelUrl}:generateContent`;
   const body = {
@@ -935,64 +1086,7 @@ async function rewrite2(systemPrompt, userText, cfg) {
   const candidate = data?.candidates?.[0];
   const parts = candidate?.content?.parts;
   const result = Array.isArray(parts) ? parts.filter((part) => !part?.thought && typeof part?.text === "string").map((part) => part.text).join("") : "";
-  return requireText(result, providerName, candidate?.finishReason === "MAX_TOKENS");
-}
-
-// src/providers/openai.ts
-var openai_exports = {};
-__export(openai_exports, {
-  rewrite: () => rewrite3,
-  testConnection: () => testConnection3
-});
-function openaiRequestConfig(cfg) {
-  let url;
-  try {
-    url = new URL(cfg.openaiBaseUrl.trim() || DEFAULT_CONFIG.openaiBaseUrl);
-  } catch {
-    throw new Error("Please enter a full HTTP or HTTPS API Base URL");
-  }
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("Please enter a full HTTP or HTTPS API Base URL");
-  }
-  const apiKey = cfg.openaiApiKey.trim();
-  if (url.hostname === "api.openai.com" && !apiKey) {
-    throw new Error("Please click the gear icon to enter your OpenAI API Key first");
-  }
-  const headers = { "Content-Type": "application/json" };
-  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const model = cfg.openaiModel.trim() || DEFAULT_CONFIG.openaiModel;
-  url.pathname = url.pathname.replace(/\/+$/, "").replace(/\/chat\/completions$/, "");
-  return { url, headers, model };
-}
-async function testConnection3(cfg) {
-  const { url, headers, model } = openaiRequestConfig(cfg);
-  url.pathname = url.pathname.replace(/\/$/, "") + "/models";
-  let data;
-  try {
-    data = await crossOriginRequest("GET", url.href, headers);
-  } catch (error) {
-    if (!(error instanceof Error) || !("status" in error) || error.status !== 404) throw error;
-    return `Server reachable. It does not list models, so "${model}" could not be verified.`;
-  }
-  if (!Array.isArray(data?.data)) throw new Error("Server did not return a model list");
-  if (!data.data.some((entry) => entry?.id === model)) {
-    throw new Error(`Model "${model}" is not listed by the server`);
-  }
-  return `Model available: ${model}.`;
-}
-async function rewrite3(systemPrompt, userText, cfg) {
-  const { url, headers, model } = openaiRequestConfig(cfg);
-  url.pathname = url.pathname.replace(/\/$/, "") + "/chat/completions";
-  const body = {
-    model,
-    messages: [
-      { role: "system", content: systemPrompt },
-      { role: "user", content: userText }
-    ]
-  };
-  const data = await crossOriginRequest("POST", url.href, headers, body);
-  const choice = data?.choices?.[0];
-  return requireText(choice?.message?.content, "OpenAI-compatible API", choice?.finish_reason === "length");
+  return requireText(result, providerName, candidate?.finishReason, ["STOP"]);
 }
 
 // src/providers/index.ts
@@ -1036,28 +1130,63 @@ function bindSettings(session, toolbar) {
     openaiFields.style.display = provider === "openai" ? "block" : "none";
   }
   cfgProvider.addEventListener("change", toggleProviderFields);
-  settingsFields.addEventListener("input", invalidateTestStatus);
+  settingsFields.addEventListener("input", invalidateTestStatus, true);
+  const baseUrl = control("cfg-openai-url");
+  let snapshot = state.config;
+  let editedKeys = {};
+  let keyOrigin;
+  function currentOrigin() {
+    try {
+      return parseBaseUrl(baseUrl.value).origin;
+    } catch {
+      return void 0;
+    }
+  }
+  function updateKeyButtons() {
+    for (const button of keyButtons) {
+      const key = button.dataset.configKey;
+      button.textContent = editedKeys[key] ?? snapshot[key] ? "Change API key" : "Enter API key";
+    }
+  }
+  baseUrl.addEventListener("input", () => {
+    if (keyOrigin && currentOrigin() !== keyOrigin) {
+      editedKeys.openaiApiKey = "";
+      keyOrigin = void 0;
+      updateKeyButtons();
+      setTestStatus("info", "Server changed. Enter a new key if required.");
+    }
+  });
   for (const button of keyButtons) {
-    button.addEventListener("click", () => {
-      const input = uiDocument.createElement("input");
-      input.id = button.id;
-      input.type = "password";
-      input.autocomplete = "off";
-      input.value = state.config[button.dataset.configKey];
-      button.replaceWith(input);
-      input.focus();
-      input.select();
+    button.addEventListener("click", (event) => {
+      if (!event.isTrusted) return;
+      const key = button.dataset.configKey;
+      const destination = key === "openaiApiKey" ? currentOrigin() : key.replace("ApiKey", "");
+      if (!destination) {
+        setTestStatus("error", "Enter a valid HTTPS or local API base URL first.");
+        return;
+      }
+      const value = uiDocument.defaultView.prompt(
+        `Polytone — API key for ${destination}
+Input is visible. Leave blank to remove the key, or cancel to keep it.`
+      );
+      if (value === null) return;
+      editedKeys[key] = value.trim();
+      if (key === "openaiApiKey") keyOrigin = destination;
+      invalidateTestStatus();
+      updateKeyButtons();
     });
   }
   btnSettings.addEventListener("click", () => {
-    cfgProvider.value = state.config.provider;
-    for (const button of keyButtons) {
-      button.textContent = state.config[button.dataset.configKey] ? "Change API key" : "Enter API key";
-    }
+    snapshot = state.config;
+    editedKeys = {};
+    baseUrl.value = snapshot.openaiBaseUrl;
+    keyOrigin = currentOrigin();
+    if (!keyOrigin) editedKeys.openaiApiKey = "";
+    cfgProvider.value = snapshot.provider;
+    updateKeyButtons();
     control("cfg-cohere-model").value = state.config.cohereModel;
     control("cfg-gemini-model").value = state.config.geminiModel;
     control("cfg-vertex-model").value = state.config.vertexModel;
-    control("cfg-openai-url").value = state.config.openaiBaseUrl;
     control("cfg-openai-model").value = state.config.openaiModel;
     control("cfg-custom-prompt").value = state.config.customTonePrompt;
     control("cfg-intercept-enter").checked = state.config.interceptEnter;
@@ -1067,19 +1196,15 @@ function bindSettings(session, toolbar) {
     cfgProvider.focus();
   });
   function readModalConfig() {
-    const editedKeys = {};
-    for (const button of keyButtons) {
-      const field = control(button.id);
-      if (field !== button) editedKeys[button.dataset.configKey] = field.value.trim();
-    }
+    if (!keyOrigin || keyOrigin !== currentOrigin()) editedKeys.openaiApiKey = "";
     return {
-      ...state.config,
+      ...snapshot,
       ...editedKeys,
       provider: cfgProvider.value,
       cohereModel: control("cfg-cohere-model").value.trim() || DEFAULT_CONFIG.cohereModel,
       geminiModel: control("cfg-gemini-model").value.trim() || DEFAULT_CONFIG.geminiModel,
       vertexModel: control("cfg-vertex-model").value.trim() || DEFAULT_CONFIG.vertexModel,
-      openaiBaseUrl: control("cfg-openai-url").value.trim() || DEFAULT_CONFIG.openaiBaseUrl,
+      openaiBaseUrl: baseUrl.value.trim() || DEFAULT_CONFIG.openaiBaseUrl,
       openaiModel: control("cfg-openai-model").value.trim() || DEFAULT_CONFIG.openaiModel,
       customTonePrompt: control("cfg-custom-prompt").value,
       interceptEnter: control("cfg-intercept-enter").checked
@@ -1088,13 +1213,9 @@ function bindSettings(session, toolbar) {
   function closeSettingsModal() {
     if (settingsFields.disabled) return;
     modalBackdrop.classList.remove("open");
-    for (const button of keyButtons) {
-      const field = control(button.id);
-      if (field !== button) {
-        field.value = "";
-        field.replaceWith(button);
-      }
-    }
+    editedKeys = {};
+    snapshot = state.config;
+    void session.refreshConfig().then(toolbar.menus.refresh);
     invalidateTestStatus();
     if (state.activeInput?.isConnected && isEditableElement(state.activeInput)) {
       state.activeInput.focus();
@@ -1112,6 +1233,8 @@ function bindSettings(session, toolbar) {
     setTestStatus("info", "Testing API connection...");
     const startedAt = performance.now();
     try {
+      await storage.checkCurrent(snapshot);
+      if (revision !== testRevision) return;
       const message = await testProviderConnection(draftCfg);
       if (revision === testRevision) {
         const elapsed = Math.round(performance.now() - startedAt);
@@ -1136,10 +1259,11 @@ function bindSettings(session, toolbar) {
     invalidateTestStatus();
     settingsFields.disabled = true;
     try {
-      await storage.saveConfig(draft);
+      if (draft.provider === "openai") parseBaseUrl(draft.openaiBaseUrl);
+      await storage.saveConfig(draft, snapshot);
       state.config = draft;
-    } catch {
-      setTestStatus("error", "Could not save settings. Try again.");
+    } catch (error) {
+      setTestStatus("error", error instanceof Error ? error.message : "Could not save settings. Try again.");
       return;
     } finally {
       settingsFields.disabled = false;
@@ -1195,7 +1319,10 @@ function bindRewrite(session, toolbar) {
     if (completionTimer === void 0) return;
     session.window.clearTimeout(completionTimer);
     completionTimer = void 0;
-    glow?.cancel();
+    try {
+      glow?.cancel();
+    } catch {
+    }
     glow = void 0;
     btnRun.classList.remove("completed");
     btnRun.textContent = readyLabel;
@@ -1205,11 +1332,13 @@ function bindRewrite(session, toolbar) {
     btnRun.textContent = changed ? "✓ Polished" : "✓ No changes needed";
     btnRun.classList.add("completed");
     completionTimer = session.window.setTimeout(clearCompletion, 2e3);
-    if (!session.window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    try {
+      if (session.window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       glow = input.animate?.([
         { boxShadow: "0 0 8px 2px rgb(16 185 129 / 55%)" },
         { boxShadow: "0 0 8px 2px rgb(16 185 129 / 0%)" }
       ], { duration: 1200, easing: "ease-out", composite: "add" });
+    } catch {
     }
   }
   function updateUndoButton() {
@@ -1224,6 +1353,10 @@ function bindRewrite(session, toolbar) {
       if (getFocusedEditor() !== input) return;
     }
     clearCompletion();
+    if (!session.editors.canReplace(input)) {
+      showToast("This editor contains formatting or embedded content that Polytone cannot safely replace.");
+      return;
+    }
     const original = getElementText(input);
     if (!original.trim()) {
       showToast("Input is empty. Please enter some text first.");
@@ -1233,19 +1366,33 @@ function bindRewrite(session, toolbar) {
     btnRun.disabled = true;
     btnRun.textContent = "⏳ Polishing…";
     updatePillPosition();
+    const { provider, openaiBaseUrl } = state.config;
     try {
+      if (await session.refreshConfig() === false) {
+        showToast("Settings changed. Polish again when ready.");
+        return;
+      }
+      toolbar.menus.refresh();
+      if (state.config.provider !== provider || provider === "openai" && state.config.openaiBaseUrl !== openaiBaseUrl) {
+        showToast("The API destination changed. Check settings before polishing again.");
+        return;
+      }
+      if (!isCurrentEditor(input) || !session.editors.canReplace(input) || state.composingInput === input || getElementText(input) !== original) return;
       const draft = JSON.stringify({ draft: original });
-      const transformed = await callProviderAPI(buildSystemPrompt(state.config), draft, state.config);
+      const response = await callProviderAPI(buildSystemPrompt(state.config), draft, state.config);
       if (!isCurrentEditor(input) || state.composingInput === input || getElementText(input) !== original) {
         showToast("The draft changed or lost focus. Polish it again when ready.");
         return;
       }
+      const leading = original.slice(0, original.length - original.trimStart().length);
+      const trailing = original.slice(original.trimEnd().length);
+      const transformed = session.editors.prepareText(input, leading + response + trailing);
       if (original !== transformed && !await setElementText(input, transformed, original)) {
         showToast("The draft changed while the editor regained focus.");
         return;
       }
       const result = getElementText(input);
-      if (original !== transformed && result === original) {
+      if (result !== transformed) {
         showToast("The editor did not accept the rewrite.");
         return;
       }
@@ -1269,9 +1416,11 @@ function bindRewrite(session, toolbar) {
       clearCompletion();
       btnUndo.disabled = true;
       try {
-        if (await setElementText(input, original, state.lastRewrite.result)) {
+        if (await setElementText(input, original, state.lastRewrite.result) && getElementText(input) === original) {
           state.lastRewrite = null;
           showToast("Original text restored", 1800);
+        } else {
+          showToast("The editor could not restore the original text.");
         }
       } catch (err) {
         showToast(`Undo failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -1366,6 +1515,14 @@ function bindEvents(session, toolbar, settings, rewrite4) {
   document2.addEventListener("compositionend", () => {
     state.composingInput = null;
   }, true);
+  async function refreshSettings() {
+    if (document2.hidden || modalBackdrop.classList.contains("open")) return;
+    await session.refreshConfig();
+    menus.refresh();
+  }
+  window2.addEventListener("focus", refreshSettings);
+  document2.addEventListener("visibilitychange", refreshSettings);
+  window2.addEventListener("pageshow", refreshSettings);
   window2.addEventListener("scroll", schedulePositionUpdate, true);
   window2.addEventListener("resize", schedulePositionUpdate);
   document2.addEventListener(
@@ -1387,7 +1544,7 @@ function bindEvents(session, toolbar, settings, rewrite4) {
         if (!e.repeat) executeRewrite();
         return;
       }
-      if (state.config.interceptEnter && e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && getEditor(e.composedPath()[0]) === state.activeInput && getElementText(state.activeInput).trim()) {
+      if (state.config.interceptEnter && e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && getEditor(e.composedPath()[0]) === state.activeInput && session.editors.canReplace(state.activeInput) && getElementText(state.activeInput).trim()) {
         e.preventDefault();
         e.stopImmediatePropagation();
         if (e.repeat) return;

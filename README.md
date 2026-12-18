@@ -33,6 +33,4 @@
 3. Pick your target language and tone from the floating toolbar, type your text, and click **✨ Polish** (or press `Option+J` / `Alt+J`).
 4. Review the polished text and use the site's Send or Submit control when ready. Click Polytone's **Undo & Restore Original** button to restore the original text before making any further edits. The browser's native undo history may omit rich-text rewrites.
 
-For an OpenAI-compatible server, enter the full HTTP or HTTPS base URL and select a model served at that endpoint. Leave the API key blank if the server accepts unauthenticated requests.
-
 For Vertex AI, see the [API key setup guide for personal and organization accounts](VERTEX_AI_API_KEY.md).

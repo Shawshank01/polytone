@@ -60,5 +60,5 @@ export async function rewrite(systemPrompt: string, userText: string, cfg: Confi
   const result = Array.isArray(parts)
     ? parts.filter((part) => !part?.thought && typeof part?.text === 'string').map((part) => part.text).join('')
     : '';
-  return requireText(result, providerName, candidate?.finishReason === 'MAX_TOKENS');
+  return requireText(result, providerName, candidate?.finishReason, ['STOP']);
 }

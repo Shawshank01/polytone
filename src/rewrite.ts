@@ -16,7 +16,7 @@ export function bindRewrite(session: Session, toolbar: Toolbar) {
     if (completionTimer === undefined) return;
     session.window.clearTimeout(completionTimer);
     completionTimer = undefined;
-    glow?.cancel();
+    try { glow?.cancel(); } catch { /* Optional animation. */ }
     glow = undefined;
     btnRun.classList.remove('completed');
     btnRun.textContent = readyLabel;
@@ -27,12 +27,14 @@ export function bindRewrite(session: Session, toolbar: Toolbar) {
     btnRun.textContent = changed ? '✓ Polished' : '✓ No changes needed';
     btnRun.classList.add('completed');
     completionTimer = session.window.setTimeout(clearCompletion, 2000);
-    if (!session.window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      // Add to the site's focus shadow without changing its inline styles.
+    try {
+      if (session.window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       glow = input.animate?.([
         { boxShadow: '0 0 8px 2px rgb(16 185 129 / 55%)' },
         { boxShadow: '0 0 8px 2px rgb(16 185 129 / 0%)' }
       ], { duration: 1200, easing: 'ease-out', composite: 'add' });
+    } catch {
+      // Cosmetic feedback must never turn a completed edit into an error.
     }
   }
 
@@ -49,6 +51,10 @@ export function bindRewrite(session: Session, toolbar: Toolbar) {
       if (getFocusedEditor() !== input) return;
     }
     clearCompletion();
+    if (!session.editors.canReplace(input)) {
+      showToast('This editor contains formatting or embedded content that Polytone cannot safely replace.');
+      return;
+    }
     const original = getElementText(input);
     if (!original.trim()) {
       showToast('Input is empty. Please enter some text first.');
@@ -60,20 +66,35 @@ export function bindRewrite(session: Session, toolbar: Toolbar) {
     btnRun.textContent = '⏳ Polishing…';
     updatePillPosition();
 
+    const { provider, openaiBaseUrl } = state.config;
     try {
+      if (await session.refreshConfig() === false) {
+        showToast('Settings changed. Polish again when ready.');
+        return;
+      }
+      toolbar.menus.refresh();
+      if (state.config.provider !== provider || (provider === 'openai' && state.config.openaiBaseUrl !== openaiBaseUrl)) {
+        showToast('The API destination changed. Check settings before polishing again.');
+        return;
+      }
+      if (!isCurrentEditor(input) || !session.editors.canReplace(input) ||
+          state.composingInput === input || getElementText(input) !== original) return;
       const draft = JSON.stringify({ draft: original });
-      const transformed = await callProviderAPI(buildSystemPrompt(state.config), draft, state.config);
+      const response = await callProviderAPI(buildSystemPrompt(state.config), draft, state.config);
       if (!isCurrentEditor(input) || state.composingInput === input || getElementText(input) !== original) {
         showToast('The draft changed or lost focus. Polish it again when ready.');
         return;
       }
 
+      const leading = original.slice(0, original.length - original.trimStart().length);
+      const trailing = original.slice(original.trimEnd().length);
+      const transformed = session.editors.prepareText(input, leading + response + trailing);
       if (original !== transformed && !(await setElementText(input, transformed, original))) {
         showToast('The draft changed while the editor regained focus.');
         return;
       }
       const result = getElementText(input);
-      if (original !== transformed && result === original) {
+      if (result !== transformed) {
         showToast('The editor did not accept the rewrite.');
         return;
       }
@@ -100,9 +121,11 @@ export function bindRewrite(session: Session, toolbar: Toolbar) {
       clearCompletion();
       btnUndo.disabled = true;
       try {
-        if (await setElementText(input, original, state.lastRewrite.result)) {
+        if (await setElementText(input, original, state.lastRewrite.result) && getElementText(input) === original) {
           state.lastRewrite = null;
           showToast('Original text restored', 1800);
+        } else {
+          showToast('The editor could not restore the original text.');
         }
       } catch (err) {
         showToast(`Undo failed: ${err instanceof Error ? err.message : String(err)}`);

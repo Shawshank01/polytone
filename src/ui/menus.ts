@@ -5,6 +5,7 @@ export function createMenus(session: Session, updatePillPosition: () => void) {
   const { state, storage, editors } = session;
   const { control, uiDocument, uiWindow, shadow, showToast } = session.view;
   const { isEditableElement } = editors;
+  const refreshers: (() => void)[] = [];
   let openQuickMenu: {trigger: HTMLButtonElement; menu: HTMLElement} | null = null;
 
   function closeQuickMenu(restoreFocus = false) {
@@ -34,7 +35,7 @@ export function createMenus(session: Session, updatePillPosition: () => void) {
     state.config = { ...state.config, [key]: value };
     if (state.activeInput?.isConnected && isEditableElement(state.activeInput)) state.activeInput.focus();
     updatePillPosition();
-    storage.saveConfig(state.config).catch(() => showToast('Could not save settings. This change applies to this tab.'));
+    storage.saveQuickSetting(key, value).catch(() => showToast('Could not save settings. This change applies to this tab.'));
   }
 
   function initialiseQuickMenu(id: string, key: QuickSetting, label: string, entries: [string, string][]) {
@@ -64,7 +65,9 @@ export function createMenus(session: Session, updatePillPosition: () => void) {
       });
       menu.appendChild(choice);
     }
-    updateSelection(state.config[key], entries.find(([value]) => value === state.config[key])?.[1] ?? state.config[key]);
+    const refresh = () => updateSelection(state.config[key], entries.find(([value]) => value === state.config[key])?.[1] ?? state.config[key]);
+    refreshers.push(refresh);
+    refresh();
 
     function openMenu() {
       if (openQuickMenu === picker) return;
@@ -112,5 +115,5 @@ export function createMenus(session: Session, updatePillPosition: () => void) {
   initialiseQuickMenu('quick-lang', 'targetLang', 'Target language', TARGET_LANGUAGES.map((lang) => [lang, lang]));
   initialiseQuickMenu('quick-tone', 'activeTone', 'Preset tone', Object.entries(TONE_PRESETS).map(([key, tone]) => [key, tone.name]));
 
-  return { closeQuickMenu, positionQuickMenu, get openQuickMenu() { return openQuickMenu; } };
+  return { refresh: () => refreshers.forEach(refresh => refresh()), closeQuickMenu, positionQuickMenu, get openQuickMenu() { return openQuickMenu; } };
 }
