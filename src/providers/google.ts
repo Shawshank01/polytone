@@ -13,7 +13,7 @@ function googleRequestConfig(cfg: Config) {
   const providerName = useVertex ? 'Vertex AI / Cloud Agent Platform' : 'Gemini';
   const apiKey = (useVertex ? cfg.vertexApiKey : cfg.geminiApiKey).trim();
   if (!apiKey) {
-    throw new Error(`Please click the gear icon to enter your ${providerName} API Key first`);
+    throw new Error(`Use the 'Enter API key' button in Settings to add your ${providerName} API Key first`);
   }
   const modelName = useVertex
     ? cfg.vertexModel.trim() || DEFAULT_CONFIG.vertexModel

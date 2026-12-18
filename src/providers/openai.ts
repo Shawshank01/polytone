@@ -27,7 +27,7 @@ function openaiRequestConfig(cfg: Config) {
   const url = parseBaseUrl(cfg.openaiBaseUrl);
   const apiKey = cfg.openaiApiKey.trim();
   if (url.hostname === 'api.openai.com' && !apiKey) {
-    throw new Error('Please click the gear icon to enter your OpenAI API Key first');
+    throw new Error("Use the 'Enter API key' button in Settings to add your OpenAI API Key first");
   }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;

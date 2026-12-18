@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.4.0
+// @version      0.4.1
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -958,7 +958,7 @@ function openaiRequestConfig(cfg) {
   const url = parseBaseUrl(cfg.openaiBaseUrl);
   const apiKey = cfg.openaiApiKey.trim();
   if (url.hostname === "api.openai.com" && !apiKey) {
-    throw new Error("Please click the gear icon to enter your OpenAI API Key first");
+    throw new Error("Use the 'Enter API key' button in Settings to add your OpenAI API Key first");
   }
   const headers = { "Content-Type": "application/json" };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
@@ -1005,7 +1005,7 @@ __export(cohere_exports, {
 });
 async function testConnection2(cfg) {
   const apiKey = cfg.cohereApiKey.trim();
-  if (!apiKey) throw new Error("Please click the gear icon to enter your Cohere API Key first");
+  if (!apiKey) throw new Error("Use the 'Enter API key' button in Settings to add your Cohere API Key first");
   const model = cfg.cohereModel.trim() || DEFAULT_CONFIG.cohereModel;
   const data = await crossOriginRequest("GET", `https://api.cohere.com/v1/models/${encodeURIComponent(model)}`, {
     Authorization: `Bearer ${apiKey}`
@@ -1017,7 +1017,7 @@ async function testConnection2(cfg) {
 }
 async function rewrite2(systemPrompt, userText, cfg) {
   if (!cfg.cohereApiKey.trim()) {
-    throw new Error("Please click the gear icon to enter your Cohere API Key first");
+    throw new Error("Use the 'Enter API key' button in Settings to add your Cohere API Key first");
   }
   const url = "https://api.cohere.com/v2/chat";
   const headers = {
@@ -1048,7 +1048,7 @@ function googleRequestConfig(cfg) {
   const providerName = useVertex ? "Vertex AI / Cloud Agent Platform" : "Gemini";
   const apiKey = (useVertex ? cfg.vertexApiKey : cfg.geminiApiKey).trim();
   if (!apiKey) {
-    throw new Error(`Please click the gear icon to enter your ${providerName} API Key first`);
+    throw new Error(`Use the 'Enter API key' button in Settings to add your ${providerName} API Key first`);
   }
   const modelName = useVertex ? cfg.vertexModel.trim() || DEFAULT_CONFIG.vertexModel : cfg.geminiModel.trim() || DEFAULT_CONFIG.geminiModel;
   const model = encodeURIComponent(modelName.replace(/^(?:publishers\/google\/)?models\//, ""));

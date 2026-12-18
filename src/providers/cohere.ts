@@ -8,7 +8,7 @@ interface CohereResponse {
 
 export async function testConnection(cfg: Config) {
   const apiKey = cfg.cohereApiKey.trim();
-  if (!apiKey) throw new Error('Please click the gear icon to enter your Cohere API Key first');
+  if (!apiKey) throw new Error("Use the 'Enter API key' button in Settings to add your Cohere API Key first");
   const model = cfg.cohereModel.trim() || DEFAULT_CONFIG.cohereModel;
   const data = await crossOriginRequest<{ endpoints?: string[] }>('GET', `https://api.cohere.com/v1/models/${encodeURIComponent(model)}`, {
     Authorization: `Bearer ${apiKey}`
@@ -21,7 +21,7 @@ export async function testConnection(cfg: Config) {
 
 export async function rewrite(systemPrompt: string, userText: string, cfg: Config) {
   if (!cfg.cohereApiKey.trim()) {
-    throw new Error('Please click the gear icon to enter your Cohere API Key first');
+    throw new Error("Use the 'Enter API key' button in Settings to add your Cohere API Key first");
   }
   const url = 'https://api.cohere.com/v2/chat';
   const headers = {

@@ -135,6 +135,13 @@ test('Gemini and Vertex share response handling but use separate endpoints', asy
   }
 });
 
+test('missing API keys direct connection tests to the Settings key button', async () => {
+  for (const provider of ['cohere', 'gemini', 'vertex', 'openai']) {
+    const { config, testProviderConnection } = await harness({ provider });
+    await assert.rejects(testProviderConnection(config), /'Enter API key' button in Settings/);
+  }
+});
+
 test('truncated responses cannot overwrite a draft', async () => {
   const { config, callProviderAPI } = await harness({
     provider: 'openai', openaiApiKey: 'test'
