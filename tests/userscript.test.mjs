@@ -149,6 +149,34 @@ test('truncated responses cannot overwrite a draft', async () => {
   await assert.rejects(callProviderAPI('Polish', 'Draft', config), /cut off/);
 });
 
+test('a Gemini outage leaves the draft intact and invites a manual retry', async () => {
+  const { config, bindRewrite, requests } = await harness(
+    { provider: 'gemini', geminiApiKey: 'test' }, { error: 'private details' }, 503
+  );
+  const input = {};
+  const state = { activeInput: input, config };
+  const btnRun = { textContent: '✨ Polish', addEventListener() {} };
+  const messages = [];
+  let edits = 0;
+  const { executeRewrite } = bindRewrite({
+    async refreshConfig() {},
+    state,
+    view: { shadow: {}, btnRun, btnUndo: { addEventListener() {} }, showToast: message => messages.push(message) },
+    editors: {
+      canReplace: () => true, getElementText: () => 'Draft',
+      setElementText() { edits++; }
+    }
+  }, { menus: { refresh() {} }, isCurrentEditor: () => true, updatePillPosition() {} });
+
+  await executeRewrite();
+  assert.deepEqual(messages, ['Gemini is temporarily unavailable. Your draft is unchanged. Try Polish again in a minute.']);
+  assert.equal(edits, 0);
+  assert.equal(requests.length, 1);
+  assert.equal(state.processingInput, null);
+  assert.equal(btnRun.disabled, false);
+  assert.equal(btnRun.textContent, '✨ Polish');
+});
+
 test('completion feedback follows the latest rewrite and respects reduced motion', async () => {
   const { config, bindRewrite } = await harness({ provider: 'gemini', geminiApiKey: 'test' }, google);
   let draft = '  Draft\n';

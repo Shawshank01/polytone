@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.4.1
+// @version      0.4.2
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -1401,7 +1401,12 @@ function bindRewrite(session, toolbar) {
       updateUndoButton();
       if (isCurrentEditor(input)) showCompletion(input, result !== original);
     } catch (err) {
-      showToast(`Transformation failed: ${err instanceof Error ? err.message : String(err)}`, 4500);
+      if (err instanceof Error && "status" in err && typeof err.status === "number" && [500, 502, 503, 504].includes(err.status)) {
+        const service = { gemini: "Gemini", vertex: "Vertex AI", cohere: "Cohere", openai: "The AI service" }[provider];
+        showToast(`${service} is temporarily unavailable. Your draft is unchanged. Try Polish again in a minute.`, 6500);
+      } else {
+        showToast(`Transformation failed: ${err instanceof Error ? err.message : String(err)}`, 4500);
+      }
     } finally {
       state.processingInput = null;
       btnRun.disabled = false;
