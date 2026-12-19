@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.4.2
+// @version      0.4.3
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -861,20 +861,21 @@ function createToolbar(session) {
   };
 }
 
-// src/providers/openai.ts
-var openai_exports = {};
-__export(openai_exports, {
-  parseBaseUrl: () => parseBaseUrl,
-  rewrite: () => rewrite,
-  testConnection: () => testConnection
-});
-
 // src/providers/http.ts
+var HttpError = class extends Error {
+  constructor(status) {
+    super(`HTTP ${status}`);
+    this.status = status;
+  }
+  status;
+};
+var connectionMessage = "Couldn’t reach the AI service. Check your connection and try again.";
+var timeoutMessage = "The AI service took too long to respond. Try again in a minute.";
 async function crossOriginRequest(method, url, headers, body) {
   const payload = body === void 0 ? void 0 : JSON.stringify(body);
   if (typeof GM !== "undefined" && typeof GM.xmlHttpRequest === "function") {
     const res = await new Promise((resolve, reject) => {
-      const failed = () => reject(new Error("Network request failed"));
+      const failed = () => reject(new Error(connectionMessage));
       try {
         GM.xmlHttpRequest({
           method,
@@ -886,8 +887,8 @@ async function crossOriginRequest(method, url, headers, body) {
           responseType: "text",
           timeout: 3e4,
           onerror: failed,
-          ontimeout: () => reject(new Error("API request timed out (30s)")),
-          onabort: () => reject(new Error("API request was canceled"))
+          ontimeout: () => reject(new Error(timeoutMessage)),
+          onabort: () => reject(new Error("The request was canceled. Try again when ready."))
         }).then(resolve, failed);
       } catch {
         failed();
@@ -897,6 +898,8 @@ async function crossOriginRequest(method, url, headers, body) {
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3e4);
+  let status;
+  let text;
   try {
     const res = await fetch(url, {
       method,
@@ -906,37 +909,81 @@ async function crossOriginRequest(method, url, headers, body) {
       credentials: "omit",
       signal: controller.signal
     });
-    return parseResponse(res.status, await res.text());
-  } catch (err) {
-    if (controller.signal.aborted) throw new Error("API request timed out (30s)");
-    if (err instanceof Error && "status" in err) throw err;
-    throw new Error("Network request failed or invalid response");
+    status = res.status;
+    text = await res.text();
+  } catch {
+    throw new Error(controller.signal.aborted ? timeoutMessage : connectionMessage);
   } finally {
     clearTimeout(timer);
   }
+  return parseResponse(status, text);
 }
 function parseResponse(status, body) {
   if (status < 200 || status >= 300) {
-    throw Object.assign(new Error(`HTTP ${status}`), { status });
+    throw new HttpError(status);
   }
   try {
     return JSON.parse(body);
   } catch {
-    throw new Error("API returned invalid JSON");
+    throw new Error("Polytone couldn’t read the reply. Try again or check the provider in Settings.");
   }
 }
 function requireText(result, provider, reason, success) {
   if (reason !== void 0 && !success.includes(reason)) {
-    if (["length", "MAX_TOKENS", "max_tokens"].includes(reason)) throw new Error(`${provider} response was cut off`);
-    throw new Error(`${provider} did not complete the rewrite`);
+    if (["length", "MAX_TOKENS", "max_tokens"].includes(reason)) throw new Error(`${provider} response was cut off. Try polishing a shorter draft.`);
+    throw new Error(`${provider} did not complete the rewrite. Try rephrasing your draft.`);
   }
   if (typeof result !== "string" || !result.trim()) {
-    throw new Error(`${provider} did not return valid text`);
+    throw new Error(`${provider} did not return usable text. Try again or choose another model.`);
   }
   return result.trim();
 }
 
+// src/ui/request-error.ts
+function requestErrorMessage(error, provider, action) {
+  if (!(error instanceof HttpError)) {
+    return error instanceof Error ? error.message : "Something went wrong. Please try again.";
+  }
+  const service = { gemini: "Gemini", vertex: "Vertex AI", cohere: "Cohere", openai: "The AI service" }[provider];
+  const checkModel = provider === "openai" ? "Check the base URL and model name in Settings." : "Check the model name in Settings.";
+  switch (error.status) {
+    case 0:
+      return connectionMessage;
+    case 401:
+      return `${service} couldn’t verify your API key. Check the key in Settings.`;
+    case 402:
+      return `${service} requires payment. Check your account balance and billing details.`;
+    case 403:
+      return `${service} denied access. Check that your API key can use this model.`;
+    case 404:
+      return `${service} couldn’t find the requested model or address. ${checkModel}`;
+    case 408:
+      return `${service} took too long to respond. Try again in a minute.`;
+    case 413:
+      if (action === "polish") return "The request was too large. Try polishing a shorter draft.";
+      return "The request was too large. Check the model name in Settings.";
+    case 429:
+      return `${service} is limiting requests. Try again later or check your account limits.`;
+    case 500:
+    case 502:
+    case 503:
+    case 504:
+      return `${service} is temporarily unavailable. ` + (action === "polish" ? "Your draft is unchanged. Try Polish again in a minute." : "Try testing again in a minute.");
+    case 400:
+    case 422:
+      return `${service} couldn’t process the request. ${checkModel}`;
+    default:
+      return `${service} couldn’t complete the request. Try again later.`;
+  }
+}
+
 // src/providers/openai.ts
+var openai_exports = {};
+__export(openai_exports, {
+  parseBaseUrl: () => parseBaseUrl,
+  rewrite: () => rewrite,
+  testConnection: () => testConnection
+});
 function parseBaseUrl(value) {
   let url;
   try {
@@ -973,12 +1020,12 @@ async function testConnection(cfg) {
   try {
     data = await crossOriginRequest("GET", url.href, headers);
   } catch (error) {
-    if (!(error instanceof Error) || !("status" in error) || error.status !== 404) throw error;
+    if (!(error instanceof HttpError) || error.status !== 404) throw error;
     return `Server reachable. It does not list models, so "${model}" could not be verified.`;
   }
-  if (!Array.isArray(data?.data)) throw new Error("Server did not return a model list");
+  if (!Array.isArray(data?.data)) throw new Error("Couldn’t load the model list. Check the base URL and try again.");
   if (!data.data.some((entry) => entry?.id === model)) {
-    throw new Error(`Model "${model}" is not listed by the server`);
+    throw new Error(`Model "${model}" is not listed by the server. Check the model name.`);
   }
   return `Model available: ${model}.`;
 }
@@ -1059,13 +1106,13 @@ async function testConnection3(cfg) {
   const { modelUrl, headers } = googleRequestConfig(cfg);
   if (cfg.provider === "gemini") {
     const data2 = await crossOriginRequest("GET", modelUrl, headers);
-    if (!data2?.name && !data2?.displayName) throw new Error("Gemini did not return model details");
+    if (!data2?.name && !data2?.displayName) throw new Error("Gemini couldn’t confirm this model. Check the model name and try again.");
     return `Model available: ${data2.displayName || data2.name}.`;
   }
   const data = await crossOriginRequest("POST", `${modelUrl}:countTokens`, headers, {
     contents: [{ role: "user", parts: [{ text: "Connection test" }] }]
   });
-  if (!Number.isInteger(data?.totalTokens)) throw new Error("Vertex AI did not return a token count");
+  if (!Number.isInteger(data?.totalTokens)) throw new Error("Vertex AI couldn’t confirm this model. Check the model name and try again.");
   return "Vertex AI connection verified.";
 }
 async function rewrite3(systemPrompt, userText, cfg) {
@@ -1242,7 +1289,7 @@ Input is visible. Leave blank to remove the key, or cancel to keep it.`
       }
     } catch (err) {
       if (revision === testRevision) {
-        let message = err instanceof Error ? err.message : String(err);
+        let message = requestErrorMessage(err, draftCfg.provider, "test");
         for (const key of [draftCfg.cohereApiKey, draftCfg.geminiApiKey, draftCfg.vertexApiKey, draftCfg.openaiApiKey]) {
           if (key.trim()) message = message.replaceAll(key.trim(), "[redacted]");
         }
@@ -1401,12 +1448,7 @@ function bindRewrite(session, toolbar) {
       updateUndoButton();
       if (isCurrentEditor(input)) showCompletion(input, result !== original);
     } catch (err) {
-      if (err instanceof Error && "status" in err && typeof err.status === "number" && [500, 502, 503, 504].includes(err.status)) {
-        const service = { gemini: "Gemini", vertex: "Vertex AI", cohere: "Cohere", openai: "The AI service" }[provider];
-        showToast(`${service} is temporarily unavailable. Your draft is unchanged. Try Polish again in a minute.`, 6500);
-      } else {
-        showToast(`Transformation failed: ${err instanceof Error ? err.message : String(err)}`, 4500);
-      }
+      showToast(requestErrorMessage(err, provider, "polish"), 6500);
     } finally {
       state.processingInput = null;
       btnRun.disabled = false;

@@ -1,3 +1,4 @@
+import { requestErrorMessage } from './request-error';
 import { parseBaseUrl } from '../providers/openai';
 import { DEFAULT_CONFIG, type Config, type KeyField } from '../config';
 import { testProviderConnection } from '../providers';
@@ -156,7 +157,7 @@ export function bindSettings(session: Session, toolbar: Toolbar) {
       }
     } catch (err) {
       if (revision === testRevision) {
-        let message = err instanceof Error ? err.message : String(err);
+        let message = requestErrorMessage(err, draftCfg.provider, 'test');
         for (const key of [draftCfg.cohereApiKey, draftCfg.geminiApiKey, draftCfg.vertexApiKey, draftCfg.openaiApiKey]) {
           if (key.trim()) message = message.replaceAll(key.trim(), '[redacted]');
         }

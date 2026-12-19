@@ -1,3 +1,4 @@
+import { requestErrorMessage } from './ui/request-error';
 import { buildSystemPrompt } from './prompt';
 import { callProviderAPI } from './providers';
 import type { Session } from './session';
@@ -103,13 +104,7 @@ export function bindRewrite(session: Session, toolbar: Toolbar) {
       updateUndoButton();
       if (isCurrentEditor(input)) showCompletion(input, result !== original);
     } catch (err) {
-      if (err instanceof Error && 'status' in err && typeof err.status === 'number' &&
-          [500, 502, 503, 504].includes(err.status)) {
-        const service = { gemini: 'Gemini', vertex: 'Vertex AI', cohere: 'Cohere', openai: 'The AI service' }[provider];
-        showToast(`${service} is temporarily unavailable. Your draft is unchanged. Try Polish again in a minute.`, 6500);
-      } else {
-        showToast(`Transformation failed: ${err instanceof Error ? err.message : String(err)}`, 4500);
-      }
+      showToast(requestErrorMessage(err, provider, 'polish'), 6500);
     } finally {
       state.processingInput = null;
       btnRun.disabled = false;

@@ -29,6 +29,7 @@ const { outputFiles } = await build({
   stdin: {
     contents: `
       export { createEditors, isSensitiveField } from './src/editors';
+      export { requestErrorMessage } from './src/ui/request-error';
       export { bindRewrite } from './src/rewrite';
       export { createStorage } from './src/storage';
       export { callProviderAPI, testProviderConnection } from './src/providers';
@@ -314,4 +315,36 @@ test('HTTP errors never echo provider response bodies into the UI', async () => 
     { provider: 'openai', openaiApiKey: 'dummy' }, { error: 'dummy and private draft' }, 401
   );
   await assert.rejects(callProviderAPI('test', 'draft', config), { message: 'HTTP 401' });
+});
+
+test('request errors give practical guidance without exposing response details', async () => {
+  for (const [status, guidance] of [
+    [0, /connection/], [400, /model name/], [401, /API key/], [402, /billing/],
+    [403, /access/], [404, /model name/], [408, /too long/], [413, /too large/],
+    [429, /usage|account limits/], [500, /temporarily unavailable/], [502, /temporarily unavailable/],
+    [503, /temporarily unavailable/], [504, /temporarily unavailable/], [599, /Try again later/]
+  ]) {
+    const { config, testProviderConnection, requestErrorMessage } = await harness(
+      { provider: 'gemini', geminiApiKey: 'secret' }, { error: 'private details' }, status
+    );
+    await assert.rejects(testProviderConnection(config), error => {
+      const message = requestErrorMessage(error, config.provider, 'test');
+      assert.match(message, guidance);
+      assert.doesNotMatch(message, /HTTP|private|secret|draft|polish/i);
+      if (status === 413) assert.match(requestErrorMessage(error, config.provider, 'polish'), /shorter draft/);
+      return true;
+    });
+  }
+});
+
+test('OpenAI-compatible servers can omit the model list', async () => {
+  const { config, testProviderConnection } = await harness(
+    { provider: 'openai', openaiBaseUrl: 'http://localhost:11434/v1' }, {}, 404
+  );
+  assert.match(await testProviderConnection(config), /Server reachable/);
+});
+
+test('unreadable replies give recovery advice without mentioning JSON', async () => {
+  const { config, callProviderAPI } = await harness({ provider: 'gemini', geminiApiKey: 'test' });
+  await assert.rejects(callProviderAPI('test', 'draft', config), /couldn’t read the reply. Try again/);
 });

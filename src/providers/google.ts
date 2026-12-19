@@ -29,13 +29,13 @@ export async function testConnection(cfg: Config) {
   const { modelUrl, headers } = googleRequestConfig(cfg);
   if (cfg.provider === 'gemini') {
     const data = await crossOriginRequest<{ name?: string; displayName?: string }>('GET', modelUrl, headers);
-    if (!data?.name && !data?.displayName) throw new Error('Gemini did not return model details');
+    if (!data?.name && !data?.displayName) throw new Error('Gemini couldn’t confirm this model. Check the model name and try again.');
     return `Model available: ${data.displayName || data.name}.`;
   }
   const data = await crossOriginRequest<{ totalTokens?: number }>('POST', `${modelUrl}:countTokens`, headers, {
     contents: [{ role: 'user', parts: [{ text: 'Connection test' }] }]
   });
-  if (!Number.isInteger(data?.totalTokens)) throw new Error('Vertex AI did not return a token count');
+  if (!Number.isInteger(data?.totalTokens)) throw new Error('Vertex AI couldn’t confirm this model. Check the model name and try again.');
   return 'Vertex AI connection verified.';
 }
 

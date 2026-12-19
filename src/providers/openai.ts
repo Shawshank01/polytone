@@ -1,5 +1,5 @@
 import { DEFAULT_CONFIG, type Config } from '../config';
-import { crossOriginRequest, requireText } from './http';
+import { crossOriginRequest, HttpError, requireText } from './http';
 
 interface OpenAIResponse {
   choices?: { message?: { content?: string }; finish_reason?: string }[];
@@ -43,12 +43,12 @@ export async function testConnection(cfg: Config) {
   try {
     data = await crossOriginRequest<{ data?: { id: string }[] }>('GET', url.href, headers);
   } catch (error) {
-    if (!(error instanceof Error) || !('status' in error) || error.status !== 404) throw error;
+    if (!(error instanceof HttpError) || error.status !== 404) throw error;
     return `Server reachable. It does not list models, so "${model}" could not be verified.`;
   }
-  if (!Array.isArray(data?.data)) throw new Error('Server did not return a model list');
+  if (!Array.isArray(data?.data)) throw new Error('Couldn’t load the model list. Check the base URL and try again.');
   if (!data.data.some((entry) => entry?.id === model)) {
-    throw new Error(`Model "${model}" is not listed by the server`);
+    throw new Error(`Model "${model}" is not listed by the server. Check the model name.`);
   }
   return `Model available: ${model}.`;
 }
