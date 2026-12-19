@@ -154,6 +154,38 @@
   height: 14px;
   background: rgba(255, 255, 255, 0.16);
 }
+@media (max-width: 480px) {
+  .pill {
+    flex-wrap: nowrap;
+    gap: 2px;
+  }
+  .pill > * { flex-shrink: 0; }
+  /* Let the labels give up space when Undo appears, keeping both menus usable. */
+  .pill > .quick-picker {
+    flex-shrink: 1;
+    min-width: 46px;
+  }
+  .pill .quick-trigger {
+    display: block;
+    position: relative;
+    max-width: 100%;
+    padding: 3px 16px 3px 4px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .quick-trigger::after {
+    position: absolute;
+    right: 6px;
+    top: calc(50% - 2px);
+  }
+  .pill > .btn-run {
+    max-width: 108px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 .toast {
   background: #18181b;
   color: #fff;

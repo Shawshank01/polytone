@@ -107,6 +107,9 @@ export function bindEvents(session: Session, toolbar: Toolbar,
 
   window.addEventListener('scroll', schedulePositionUpdate, true);
   window.addEventListener('resize', schedulePositionUpdate);
+  const viewport = uiWindow.visualViewport;
+  viewport?.addEventListener('resize', schedulePositionUpdate);
+  viewport?.addEventListener('scroll', schedulePositionUpdate);
 
   document.addEventListener(
     'keydown',
@@ -162,6 +165,8 @@ export function bindEvents(session: Session, toolbar: Toolbar,
     uiWindow.addEventListener('resize', schedulePositionUpdate);
     window.addEventListener('pagehide', () => {
       uiWindow.removeEventListener('resize', schedulePositionUpdate);
+      viewport?.removeEventListener('resize', schedulePositionUpdate);
+      viewport?.removeEventListener('scroll', schedulePositionUpdate);
       host.remove();
     });
   }

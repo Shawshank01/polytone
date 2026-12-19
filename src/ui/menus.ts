@@ -1,5 +1,6 @@
 import { TARGET_LANGUAGES, TONE_PRESETS, type QuickSetting } from '../config';
 import type { Session } from '../session';
+import { visibleBounds } from './viewport';
 
 export function createMenus(session: Session, updatePillPosition: () => void) {
   const { state, storage, editors } = session;
@@ -21,8 +22,9 @@ export function createMenus(session: Session, updatePillPosition: () => void) {
     if (!openQuickMenu) return;
     const { trigger, menu } = openQuickMenu;
     const rect = trigger.getBoundingClientRect();
-    const below = uiWindow.innerHeight - rect.bottom - 14;
-    const above = rect.top - 14;
+    const bounds = visibleBounds(uiWindow);
+    const below = bounds.bottom - rect.bottom - 14;
+    const above = rect.top - bounds.top - 14;
     const placeBelow = menu.scrollHeight <= below || below >= above;
     menu.style.top = placeBelow ? 'calc(100% + 6px)' : 'auto';
     menu.style.bottom = placeBelow ? 'auto' : 'calc(100% + 6px)';

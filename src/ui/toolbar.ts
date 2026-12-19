@@ -1,6 +1,7 @@
 import type { Session } from '../session';
 import type { Editor } from '../editors';
 import { createMenus } from './menus';
+import { visibleBounds } from './viewport';
 
 export function createToolbar(session: Session) {
   const { document, state, view, editors } = session;
@@ -58,9 +59,11 @@ export function createToolbar(session: Session) {
     pill.classList.add('custom-position');
     const { width, height } = pill.getBoundingClientRect();
     const maxLeft = Math.max(8, uiWindow.innerWidth - width - 8);
-    const maxTop = Math.max(8, uiWindow.innerHeight - height - 8);
+    const bounds = visibleBounds(uiWindow);
+    const minTop = bounds.top + 8;
+    const maxTop = Math.max(minTop, bounds.bottom - height - 8);
     const nextLeft = Math.min(maxLeft, Math.max(8, left));
-    const nextTop = Math.min(maxTop, Math.max(8, top));
+    const nextTop = Math.min(maxTop, Math.max(minTop, top));
     pill.style.left = `${nextLeft}px`;
     pill.style.top = `${nextTop}px`;
     return { left: nextLeft, top: nextTop };
@@ -89,6 +92,9 @@ export function createToolbar(session: Session) {
       const height = Math.min(uiWindow.innerHeight, 560);
       modalBackdrop.style.height = `${height}px`;
       modalBackdrop.style.top = `${Math.max(0, Math.min(offset + rect.top, uiWindow.innerHeight - height))}px`;
+    } else if (uiWindow.visualViewport) {
+      // Resolve 100% against the fixed containing block, even if innerHeight changes.
+      dock.style.bottom = `max(12px, 100% - ${visibleBounds(uiWindow).bottom}px + 12px)`;
     }
     if (customPillPos) {
       positionDraggedPill(customPillPos.left, customPillPos.top);
