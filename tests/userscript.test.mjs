@@ -122,6 +122,21 @@ test('each preset applies its own style alongside shared translation and accurac
   assert.equal(promptFor('custom'), promptFor('natural'));
 });
 
+test('Street Slang sends the raw draft with instructions to preserve profanity and intensity', async () => {
+  const { config, buildSystemPrompt, callProviderAPI, requests } = await harness({
+    provider: 'gemini', geminiApiKey: 'test', activeTone: 'slang'
+  }, google);
+  const draft = 'why the fuck X keep pushing me this kind of bullshit even after I clicked so much time on "Not interested in this post"?';
+  await callProviderAPI(buildSystemPrompt(config), JSON.stringify({ draft }), config);
+
+  const body = JSON.parse(requests[0].data);
+  assert.deepEqual(JSON.parse(body.contents[0].parts[0].text), { draft });
+  const prompt = body.systemInstruction.parts[0].text;
+  assert.match(prompt, /emotional intensity/);
+  assert.match(prompt, /Preserve existing profanity and insults at full strength/);
+  assert.doesNotMatch(prompt, /unnecessary profanity/);
+});
+
 test('Gemini and Vertex share response handling but use separate endpoints', async () => {
   for (const [provider, hostname] of [
     ['gemini', 'generativelanguage.googleapis.com'],

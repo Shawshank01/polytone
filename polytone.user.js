@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.4.5
+// @version      0.4.6
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -105,7 +105,7 @@ var TONE_PRESETS = {
   },
   slang: {
     name: "Street Slang",
-    instruction: "Use contemporary, informal slang and colloquial expressions that sound authentic in the target language. Write as someone casually messaging friends online. Use contractions, conversational shortcuts, and playful phrasing where appropriate. Avoid forced slang, cultural caricatures, excessive abbreviations, and unnecessary profanity."
+    instruction: "Use contemporary, informal slang that sounds natural among friends online in the target language. Keep the author’s emotional intensity, including anger, sarcasm, and bluntness. Preserve existing profanity and insults at full strength, using equally strong local equivalents when translating. Do not censor or soften them, or add profanity to a clean draft. Fix errors while keeping conversational grammar, contractions, and intentional fragments. Avoid forced catchphrases and cultural caricatures."
   },
   sarcastic: {
     name: "Dry & Sarcastic",
