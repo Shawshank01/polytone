@@ -37,7 +37,7 @@ export const TONE_PRESETS = {
   },
   slang: {
     name: 'Street Slang',
-    instruction: 'Use contemporary, informal slang that sounds natural among friends online in the target language. Keep the author’s emotional intensity, including anger, sarcasm, and bluntness. Preserve existing profanity and insults at full strength, using equally strong local equivalents when translating. Do not censor or soften them, or add profanity to a clean draft. Fix errors while keeping conversational grammar, contractions, and intentional fragments. Avoid forced catchphrases and cultural caricatures.'
+    instruction: 'Rewrite the draft in contemporary, informal slang that sounds natural among friends online in the target language. Go beyond grammar fixes. Restructure sentences and swap stiff or neutral wording for punchy verbs, idioms, and conversational shortcuts. Keep the author’s emotional intensity, including anger, sarcasm, and bluntness. Preserve existing profanity and insults at full strength. Feel free to change the wording and placement of swear words for rhythm. Keep clean drafts clean. Use contractions and intentional fragments where natural. Avoid forced catchphrases and cultural caricatures.'
   },
   sarcastic: {
     name: 'Dry & Sarcastic',
