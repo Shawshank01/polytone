@@ -99,6 +99,8 @@ test('language and custom tone survive a settings round trip', async () => {
   const prompt = buildSystemPrompt(await storage.loadConfig());
   assert.match(prompt, /Français/);
   assert.match(prompt, /Use short sentences\./);
+  assert.match(prompt, /Rephrase and reorganise/);
+  assert.doesNotMatch(prompt, /minimal changes|copyeditor|only to the wording/);
 });
 
 test('each preset applies its own style alongside shared translation and accuracy rules', async () => {
@@ -121,7 +123,28 @@ test('each preset applies its own style alongside shared translation and accurac
   }
   assert.equal(promptFor('custom'), promptFor('natural'));
   assert.match(promptFor('slang'), /Restructure sentences/);
-  assert.doesNotMatch(buildSystemPrompt({ ...config, targetLang: 'English', activeTone: 'natural' }), /Example in English|creative rewriter/);
+  assert.equal(buildSystemPrompt({ ...config, activeTone: 'custom', customTonePrompt: '  ' }), promptFor('natural'));
+});
+
+test('English presets select their own role and only their own style example', async () => {
+  const { config, buildSystemPrompt } = await harness({ targetLang: 'English', customTonePrompt: 'Use rhyme.' });
+  for (const [activeTone, [role, example]] of Object.entries({
+    natural: [/copyeditor/],
+    professional: [/business editor/],
+    pedantic: [/academic writer/, /universal applicability/],
+    aloof: [/minimalist writer/, /Either works/],
+    sarcastic: [/satirist/, /Quite the memory/],
+    slang: [/creative rewriter/, /blowing up my inbox/],
+    custom: [/versatile writer/]
+  })) {
+    const prompt = buildSystemPrompt({ ...config, activeTone });
+    assert.match(prompt.split('\n')[0], role);
+    assert.doesNotMatch(prompt, /only to the wording/);
+    assert.equal(prompt.includes('Use rhyme.'), activeTone === 'custom');
+    const examples = prompt.match(/^Before: .+\nAfter: .+$/gm) ?? [];
+    assert.equal(examples.length, example ? 1 : 0);
+    if (example) assert.match(examples[0], example);
+  }
 });
 
 test('Street Slang sends the raw draft with instructions to preserve profanity and intensity', async () => {
