@@ -139,6 +139,9 @@ test('English presets select their own role and only their own style example', a
   })) {
     const prompt = buildSystemPrompt({ ...config, activeTone });
     assert.match(prompt.split('\n')[0], role);
+    assert.match(prompt, /Translate every passage in another language into English/);
+    assert.match(prompt, /entire rewrite is in English/);
+    assert.doesNotMatch(prompt, /if needed/);
     assert.doesNotMatch(prompt, /only to the wording/);
     assert.equal(prompt.includes('Use rhyme.'), activeTone === 'custom');
     const examples = prompt.match(/^Before: .+\nAfter: .+$/gm) ?? [];
@@ -192,6 +195,41 @@ test('truncated responses cannot overwrite a draft', async () => {
     provider: 'openai', openaiApiKey: 'test'
   }, { choices: [{ message: { content: 'partial' }, finish_reason: 'length' }] });
   await assert.rejects(callProviderAPI('Polish', 'Draft', config), /cut off/);
+});
+
+test('a mixed-language draft requests English and a late reply cannot override a language switch', async () => {
+  const draft = '明日会えますか？ See you soon!';
+  const state = { activeInput: {} };
+  const { config, bindRewrite, requests } = await harness({
+    provider: 'gemini', geminiApiKey: 'test', targetLang: '日本語'
+  }, {
+    toJSON() {
+      state.config = { ...state.config, targetLang: 'Deutsch' };
+      return google;
+    }
+  });
+  state.config = config;
+  const messages = [];
+  let edits = 0;
+  const { executeRewrite } = bindRewrite({
+    state,
+    async refreshConfig() { state.config = { ...config, targetLang: 'English' }; },
+    view: {
+      shadow: {}, btnRun: { addEventListener() {} }, btnUndo: { addEventListener() {} },
+      showToast: message => messages.push(message)
+    },
+    editors: {
+      canReplace: () => true, getElementText: () => draft, prepareText: (_, text) => text,
+      setElementText() { edits++; }
+    }
+  }, { menus: { refresh() {} }, isCurrentEditor: () => true, updatePillPosition() {} });
+
+  await executeRewrite();
+  const body = JSON.parse(requests[0].data);
+  assert.deepEqual(JSON.parse(body.contents[0].parts[0].text), { draft, targetLanguage: 'English' });
+  assert.match(body.systemInstruction.parts[0].text, /required output language is English/);
+  assert.equal(edits, 0);
+  assert.match(messages[0], /Target language changed/);
 });
 
 test('a Gemini outage leaves the draft intact and invites a manual retry', async () => {

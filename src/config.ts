@@ -26,7 +26,7 @@ export const TONE_PRESETS = {
   natural: {
     name: 'Native & Natural',
     role: 'a native-language copyeditor',
-    instruction: 'Rewrite in fluent, idiomatic language that sounds natural to a native speaker of the target language. Preserve the author’s personality, emotional tone, and level of formality. Make minimal changes when the original already reads well. Recast awkward phrasing and literal translations using familiar expressions and natural sentence rhythms.'
+    instruction: 'Rewrite in fluent, idiomatic language that sounds natural to a native speaker of the target language. Preserve the author’s personality, emotional tone, and level of formality. Make minimal changes only when the original already reads well in the target language. Recast awkward phrasing and literal translations using familiar expressions and natural sentence rhythms.'
   },
   pedantic: {
     name: 'Pedantic & Scholarly',

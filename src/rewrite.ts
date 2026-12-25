@@ -80,8 +80,13 @@ export function bindRewrite(session: Session, toolbar: Toolbar) {
       }
       if (!isCurrentEditor(input) || !session.editors.canReplace(input) ||
           state.composingInput === input || getElementText(input) !== original) return;
-      const draft = JSON.stringify({ draft: original });
-      const response = await callProviderAPI(buildSystemPrompt(state.config), draft, state.config);
+      const { config } = state;
+      const draft = JSON.stringify({ draft: original, targetLanguage: config.targetLang });
+      const response = await callProviderAPI(buildSystemPrompt(config), draft, config);
+      if (state.config.targetLang !== config.targetLang) {
+        showToast('Target language changed. Polish again to use the new language.');
+        return;
+      }
       if (!isCurrentEditor(input) || state.composingInput === input || getElementText(input) !== original) {
         showToast('The draft changed or lost focus. Polish it again when ready.');
         return;
