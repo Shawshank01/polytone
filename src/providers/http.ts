@@ -67,14 +67,34 @@ function parseResponse(status: number, body: string): unknown {
   }
 }
 
+// Models sometimes mirror the request envelope despite the plain-text instruction.
+function unwrapDraft(text: string) {
+  const candidate = text.match(/^```(?:json)?([\s\S]*)```$/i)?.[1].trim() ?? text;
+  if (!candidate.startsWith('{') || !candidate.endsWith('}')) return text;
+
+  let value;
+  try {
+    value = JSON.parse(candidate);
+  } catch {
+    return text;
+  }
+  if (typeof value.draft === 'string' &&
+      Object.keys(value).every(key => key === 'draft' || key === 'targetLanguage') &&
+      (value.targetLanguage === undefined || typeof value.targetLanguage === 'string')) {
+    return value.draft.trim();
+  }
+  return text;
+}
+
 export function requireText(result: unknown, provider: string, reason: string | undefined, success: string[]) {
   // Some compatible servers omit finish reasons. Reject any explicit non-success.
   if (reason !== undefined && !success.includes(reason)) {
     if (['length', 'MAX_TOKENS', 'max_tokens'].includes(reason)) throw new Error(`${provider} response was cut off. Try polishing a shorter draft.`);
     throw new Error(`${provider} did not complete the rewrite. Try rephrasing your draft.`);
   }
-  if (typeof result !== 'string' || !result.trim()) {
+  const text = typeof result === 'string' ? unwrapDraft(result.trim()) : '';
+  if (!text) {
     throw new Error(`${provider} did not return usable text. Try again or choose another model.`);
   }
-  return result.trim();
+  return text;
 }

@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.5.1
+// @version      0.5.2
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -963,15 +963,30 @@ function parseResponse(status, body) {
     throw new Error("Polytone couldn’t read the reply. Try again or check the provider in Settings.");
   }
 }
+function unwrapDraft(text) {
+  const candidate = text.match(/^```(?:json)?([\s\S]*)```$/i)?.[1].trim() ?? text;
+  if (!candidate.startsWith("{") || !candidate.endsWith("}")) return text;
+  let value;
+  try {
+    value = JSON.parse(candidate);
+  } catch {
+    return text;
+  }
+  if (typeof value.draft === "string" && Object.keys(value).every((key) => key === "draft" || key === "targetLanguage") && (value.targetLanguage === void 0 || typeof value.targetLanguage === "string")) {
+    return value.draft.trim();
+  }
+  return text;
+}
 function requireText(result, provider, reason, success) {
   if (reason !== void 0 && !success.includes(reason)) {
     if (["length", "MAX_TOKENS", "max_tokens"].includes(reason)) throw new Error(`${provider} response was cut off. Try polishing a shorter draft.`);
     throw new Error(`${provider} did not complete the rewrite. Try rephrasing your draft.`);
   }
-  if (typeof result !== "string" || !result.trim()) {
+  const text = typeof result === "string" ? unwrapDraft(result.trim()) : "";
+  if (!text) {
     throw new Error(`${provider} did not return usable text. Try again or choose another model.`);
   }
-  return result.trim();
+  return text;
 }
 
 // src/ui/request-error.ts

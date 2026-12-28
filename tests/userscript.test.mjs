@@ -76,20 +76,45 @@ test('existing settings survive migration and invalid fields fall back individua
   assert.equal(config.targetLang, 'English');
 });
 
-const google = { candidates: [{ content: { parts: [
-  { thought: true, text: 'hidden' }, { text: 'Edited' }
-] } }] };
-for (const [provider, response] of Object.entries({
-  cohere: { message: { content: [{ type: 'text', text: 'Edited' }] } },
-  gemini: google,
-  vertex: google,
-  openai: { choices: [{ message: { content: 'Edited' } }] }
+const googleReply = text => ({ candidates: [{ content: { parts: [
+  { thought: true, text: 'hidden' }, { text }
+] } }] });
+const google = googleReply('Edited');
+for (const [provider, reply] of Object.entries({
+  cohere: text => ({ message: { content: [{ type: 'text', text }] } }),
+  gemini: googleReply,
+  vertex: googleReply,
+  openai: text => ({ choices: [{ message: { content: text } }] })
 })) {
-  test(provider + ' extracts the rewritten draft', async () => {
-    const { config, callProviderAPI } = await harness({ provider, [provider + 'ApiKey']: 'test' }, response);
-    assert.equal(await callProviderAPI('Polish', 'Draft', config), 'Edited');
+  test(provider + ' extracts plain and JSON-wrapped rewrites', async () => {
+    const edited = '新年明けましておめでとうございます';
+    for (const text of [edited, JSON.stringify({ draft: edited, targetLanguage: '日本語' })]) {
+      const { config, callProviderAPI } = await harness({
+        provider, [provider + 'ApiKey']: 'test', targetLang: '日本語'
+      }, reply(text));
+      assert.equal(await callProviderAPI('Polish', 'Draft', config), edited);
+    }
   });
 }
+
+test('Cohere fenced JSON preserves escaped characters and rejects blank drafts', async () => {
+  const settings = { provider: 'cohere', cohereApiKey: 'test' };
+  const draft = 'Line one\n"Line two"';
+  const content = '```json\n' + JSON.stringify({ draft }) + '\n```';
+  const first = await harness(settings, { message: { content } });
+  assert.equal(await first.callProviderAPI('Polish', 'Draft', first.config), draft);
+  const blank = await harness(settings, { message: { content: '{"draft":" "}' } });
+  await assert.rejects(blank.callProviderAPI('Polish', 'Draft', blank.config), /usable text/);
+});
+
+test('unrelated JSON, malformed JSON and inline examples stay intact', async () => {
+  for (const content of ['{"draft":"example","id":1}', '{"draft":', 'Example {"draft":"text"}']) {
+    const { config, callProviderAPI } = await harness(
+      { provider: 'cohere', cohereApiKey: 'test' }, { message: { content } }
+    );
+    assert.equal(await callProviderAPI('Polish', 'Draft', config), content);
+  }
+});
 
 test('language and custom tone survive a settings round trip', async () => {
   const { storage, config, buildSystemPrompt } = await harness({});
