@@ -36,7 +36,7 @@ export async function rewrite(systemPrompt: string, userText: string, cfg: Confi
     ]
   };
 
-  const data = await crossOriginRequest<CohereResponse>('POST', url, headers, body);
+  const data = await crossOriginRequest<CohereResponse>('POST', url, headers, body, 'polish');
   const contentBlocks = data?.message?.content;
   const result = Array.isArray(contentBlocks)
     ? contentBlocks

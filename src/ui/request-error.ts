@@ -22,7 +22,7 @@ export function requestErrorMessage(error: unknown, provider: Config['provider']
     case 404:
       return `${service} couldn’t find the requested model or address. ${checkModel}`;
     case 408:
-      return `${service} took too long to respond. Try again in a minute.`;
+      return `${service} reported a request timeout (408). Try again in a minute.`;
     case 413:
       if (action === 'polish') return 'The request was too large. Try polishing a shorter draft.';
       return 'The request was too large. Check the model name in Settings.';
@@ -31,10 +31,17 @@ export function requestErrorMessage(error: unknown, provider: Config['provider']
     case 500:
     case 502:
     case 503:
-    case 504:
-      return `${service} is temporarily unavailable. ` + (action === 'polish'
+    case 504: {
+      const reason = {
+        500: 'reported an internal error',
+        502: 'returned a bad gateway error',
+        503: 'is temporarily unavailable',
+        504: 'reported a gateway timeout'
+      }[error.status];
+      return `${service} ${reason} (${error.status}). ` + (action === 'polish'
         ? 'Your draft is unchanged. Try Polish again in a minute.'
         : 'Try testing again in a minute.');
+    }
     case 400:
     case 422:
       return `${service} couldn’t process the request. ${checkModel}`;

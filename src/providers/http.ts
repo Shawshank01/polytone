@@ -5,9 +5,10 @@ export class HttpError extends Error {
 }
 
 export const connectionMessage = 'Couldn’t reach the AI service. Check your connection and try again.';
-const timeoutMessage = 'The AI service took too long to respond. Try again in a minute.';
 
-export async function crossOriginRequest<T>(method: 'GET' | 'POST', url: string, headers: Record<string, string>, body?: unknown): Promise<T> {
+export async function crossOriginRequest<T>(method: 'GET' | 'POST', url: string, headers: Record<string, string>, body?: unknown, action: 'test' | 'polish' = 'test'): Promise<T> {
+  const timeout = action === 'polish' ? 90_000 : 30_000;
+  const timeoutMessage = `Polytone stopped waiting after ${timeout / 1000} seconds. Try again in a minute.`;
   const payload = body === undefined ? undefined : JSON.stringify(body);
   if (typeof GM !== 'undefined' && typeof GM.xmlHttpRequest === 'function') {
     const res = await new Promise<GMResponse>((resolve, reject) => {
@@ -21,7 +22,7 @@ export async function crossOriginRequest<T>(method: 'GET' | 'POST', url: string,
           headers,
           ...(payload === undefined ? {} : { data: payload }),
           responseType: 'text',
-          timeout: 30000,
+          timeout,
           onerror: failed,
           ontimeout: () => reject(new Error(timeoutMessage)),
           onabort: () => reject(new Error('The request was canceled. Try again when ready.'))
@@ -34,7 +35,7 @@ export async function crossOriginRequest<T>(method: 'GET' | 'POST', url: string,
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const timer = setTimeout(() => controller.abort(), timeout);
   let status: number;
   let text: string;
   try {

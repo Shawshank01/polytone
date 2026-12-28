@@ -82,7 +82,17 @@ export function bindRewrite(session: Session, toolbar: Toolbar) {
           state.composingInput === input || getElementText(input) !== original) return;
       const { config } = state;
       const draft = JSON.stringify({ draft: original, targetLanguage: config.targetLang });
-      const response = await callProviderAPI(buildSystemPrompt(config), draft, config);
+      const response = await callProviderAPI(buildSystemPrompt(config), draft, config, async attempt => {
+        if (await session.refreshConfig() === false ||
+            (Object.keys(config) as (keyof typeof config)[]).some(key => config[key] !== state.config[key])) {
+          throw new Error('Settings changed. Polish again when ready.');
+        }
+        if (!isCurrentEditor(input) || !session.editors.canReplace(input) ||
+            state.composingInput === input || getElementText(input) !== original) {
+          throw new Error('The draft changed or lost focus. Polish it again when ready.');
+        }
+        btnRun.textContent = `⏳ Retrying (${attempt}/2)…`;
+      });
       if (state.config.targetLang !== config.targetLang) {
         showToast('Target language changed. Polish again to use the new language.');
         return;

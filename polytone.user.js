@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.5.2
+// @version      0.5.3
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -905,8 +905,9 @@ var HttpError = class extends Error {
   status;
 };
 var connectionMessage = "Couldn’t reach the AI service. Check your connection and try again.";
-var timeoutMessage = "The AI service took too long to respond. Try again in a minute.";
-async function crossOriginRequest(method, url, headers, body) {
+async function crossOriginRequest(method, url, headers, body, action = "test") {
+  const timeout = action === "polish" ? 9e4 : 3e4;
+  const timeoutMessage = `Polytone stopped waiting after ${timeout / 1e3} seconds. Try again in a minute.`;
   const payload = body === void 0 ? void 0 : JSON.stringify(body);
   if (typeof GM !== "undefined" && typeof GM.xmlHttpRequest === "function") {
     const res = await new Promise((resolve, reject) => {
@@ -920,7 +921,7 @@ async function crossOriginRequest(method, url, headers, body) {
           headers,
           ...payload === void 0 ? {} : { data: payload },
           responseType: "text",
-          timeout: 3e4,
+          timeout,
           onerror: failed,
           ontimeout: () => reject(new Error(timeoutMessage)),
           onabort: () => reject(new Error("The request was canceled. Try again when ready."))
@@ -932,7 +933,7 @@ async function crossOriginRequest(method, url, headers, body) {
     return parseResponse(res.status, res.responseText);
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3e4);
+  const timer = setTimeout(() => controller.abort(), timeout);
   let status;
   let text;
   try {
@@ -1008,7 +1009,7 @@ function requestErrorMessage(error, provider, action) {
     case 404:
       return `${service} couldn’t find the requested model or address. ${checkModel}`;
     case 408:
-      return `${service} took too long to respond. Try again in a minute.`;
+      return `${service} reported a request timeout (408). Try again in a minute.`;
     case 413:
       if (action === "polish") return "The request was too large. Try polishing a shorter draft.";
       return "The request was too large. Check the model name in Settings.";
@@ -1017,8 +1018,15 @@ function requestErrorMessage(error, provider, action) {
     case 500:
     case 502:
     case 503:
-    case 504:
-      return `${service} is temporarily unavailable. ` + (action === "polish" ? "Your draft is unchanged. Try Polish again in a minute." : "Try testing again in a minute.");
+    case 504: {
+      const reason = {
+        500: "reported an internal error",
+        502: "returned a bad gateway error",
+        503: "is temporarily unavailable",
+        504: "reported a gateway timeout"
+      }[error.status];
+      return `${service} ${reason} (${error.status}). ` + (action === "polish" ? "Your draft is unchanged. Try Polish again in a minute." : "Try testing again in a minute.");
+    }
     case 400:
     case 422:
       return `${service} couldn’t process the request. ${checkModel}`;
@@ -1089,7 +1097,7 @@ async function rewrite(systemPrompt, userText, cfg) {
       { role: "user", content: userText }
     ]
   };
-  const data = await crossOriginRequest("POST", url.href, headers, body);
+  const data = await crossOriginRequest("POST", url.href, headers, body, "polish");
   const choice = data?.choices?.[0];
   return requireText(choice?.message?.content, "OpenAI-compatible API", choice?.finish_reason, ["stop"]);
 }
@@ -1128,7 +1136,7 @@ async function rewrite2(systemPrompt, userText, cfg) {
       { role: "user", content: userText }
     ]
   };
-  const data = await crossOriginRequest("POST", url, headers, body);
+  const data = await crossOriginRequest("POST", url, headers, body, "polish");
   const contentBlocks = data?.message?.content;
   const result = Array.isArray(contentBlocks) ? contentBlocks.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text).join("") : typeof contentBlocks === "string" ? contentBlocks : "";
   return requireText(result, "Cohere", data?.finish_reason, ["COMPLETE", "complete"]);
@@ -1179,7 +1187,7 @@ async function rewrite3(systemPrompt, userText, cfg) {
       }
     ]
   };
-  const data = await crossOriginRequest("POST", url, headers, body);
+  const data = await crossOriginRequest("POST", url, headers, body, "polish");
   const candidate = data?.candidates?.[0];
   const parts = candidate?.content?.parts;
   const result = Array.isArray(parts) ? parts.filter((part) => !part?.thought && typeof part?.text === "string").map((part) => part.text).join("") : "";
@@ -1191,8 +1199,18 @@ var providers = { cohere: cohere_exports, gemini: google_exports, vertex: google
 function testProviderConnection(cfg) {
   return providers[cfg.provider].testConnection(cfg);
 }
-function callProviderAPI(systemPrompt, userText, cfg) {
-  return providers[cfg.provider].rewrite(systemPrompt, userText, cfg);
+async function callProviderAPI(systemPrompt, userText, cfg, beforeRetry) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await providers[cfg.provider].rewrite(systemPrompt, userText, cfg);
+    } catch (error) {
+      if (attempt >= 2 || !(error instanceof HttpError) || ![500, 502, 503, 504].includes(error.status)) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1e3 * 2 ** attempt));
+      await beforeRetry?.(attempt + 1);
+    }
+  }
 }
 
 // src/ui/settings.ts
@@ -1487,7 +1505,15 @@ function bindRewrite(session, toolbar) {
       if (!isCurrentEditor(input) || !session.editors.canReplace(input) || state.composingInput === input || getElementText(input) !== original) return;
       const { config } = state;
       const draft = JSON.stringify({ draft: original, targetLanguage: config.targetLang });
-      const response = await callProviderAPI(buildSystemPrompt(config), draft, config);
+      const response = await callProviderAPI(buildSystemPrompt(config), draft, config, async (attempt) => {
+        if (await session.refreshConfig() === false || Object.keys(config).some((key) => config[key] !== state.config[key])) {
+          throw new Error("Settings changed. Polish again when ready.");
+        }
+        if (!isCurrentEditor(input) || !session.editors.canReplace(input) || state.composingInput === input || getElementText(input) !== original) {
+          throw new Error("The draft changed or lost focus. Polish it again when ready.");
+        }
+        btnRun.textContent = `⏳ Retrying (${attempt}/2)…`;
+      });
       if (state.config.targetLang !== config.targetLang) {
         showToast("Target language changed. Polish again to use the new language.");
         return;

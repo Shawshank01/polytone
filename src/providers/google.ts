@@ -54,7 +54,7 @@ export async function rewrite(systemPrompt: string, userText: string, cfg: Confi
     ]
   };
 
-  const data = await crossOriginRequest<GoogleResponse>('POST', url, headers, body);
+  const data = await crossOriginRequest<GoogleResponse>('POST', url, headers, body, 'polish');
   const candidate = data?.candidates?.[0];
   const parts = candidate?.content?.parts;
   const result = Array.isArray(parts)

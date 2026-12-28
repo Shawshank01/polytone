@@ -43,7 +43,7 @@ const { outputFiles } = await build({
   write: false
 });
 
-async function harness(settings, response, status = 200) {
+async function harness(settings, response, status = 200, overrides = {}) {
   const requests = [];
   const saved = new Map([['ai_rewriter_cfg', JSON.stringify(settings)]]);
   const GM = {
@@ -55,13 +55,18 @@ async function harness(settings, response, status = 200) {
     },
     async xmlHttpRequest(request) {
       requests.push(request);
-      return { status, responseText: JSON.stringify(response) };
+      return { status: Array.isArray(status) ? status.shift() : status, responseText: JSON.stringify(response) };
     }
   };
-  const context = { GM, URL };
+  const delays = [];
+  const context = {
+    URL,
+    setTimeout(fn, delay) { delays.push(delay); fn(); },
+    ...overrides, GM: { ...GM, ...overrides.GM }
+  };
   runInNewContext(outputFiles[0].text, context);
   const storage = context.modules.createStorage();
-  return { ...context.modules, storage, requests, config: await storage.loadConfig() };
+  return { ...context.modules, storage, requests, delays, config: await storage.loadConfig() };
 }
 
 test('existing settings survive migration and invalid fields fall back individually', async () => {
@@ -89,10 +94,11 @@ for (const [provider, reply] of Object.entries({
   test(provider + ' extracts plain and JSON-wrapped rewrites', async () => {
     const edited = '新年明けましておめでとうございます';
     for (const text of [edited, JSON.stringify({ draft: edited, targetLanguage: '日本語' })]) {
-      const { config, callProviderAPI } = await harness({
+      const { config, callProviderAPI, requests } = await harness({
         provider, [provider + 'ApiKey']: 'test', targetLang: '日本語'
       }, reply(text));
       assert.equal(await callProviderAPI('Polish', 'Draft', config), edited);
+      assert.equal(requests[0].timeout, 90_000);
     }
   });
 }
@@ -257,6 +263,78 @@ test('a mixed-language draft requests English and a late reply cannot override a
   assert.match(messages[0], /Target language changed/);
 });
 
+const geminiSettings = { provider: 'gemini', geminiApiKey: 'test' };
+
+test('temporary failures back off and recover without changing the request', async () => {
+  for (const status of [500, 502, 503, 504]) {
+    const { callProviderAPI, config, requests, delays } = await harness(geminiSettings, google, [status, status, 200]);
+    assert.equal(await callProviderAPI('Polish', 'Draft', config), 'Edited');
+    assert.deepEqual(delays, [1000, 2000]);
+    assert.equal(requests.length, 3);
+    assert.ok(requests.every(request => request.data === requests[0].data));
+  }
+});
+
+test('connection tests stay at 30 seconds and never retry, including Vertex POST', async () => {
+  for (const provider of ['cohere', 'gemini', 'vertex', 'openai']) {
+    const { testProviderConnection, config, requests } = await harness({ provider, [provider + 'ApiKey']: 'test' }, {}, 503);
+    await assert.rejects(testProviderConnection(config), /503/);
+    assert.deepEqual(requests.map(request => request.timeout), [30_000]);
+  }
+});
+
+test('rate limits and client errors do not resend drafts', async () => {
+  for (const status of [400, 401, 408, 429]) {
+    const { callProviderAPI, config, requests } = await harness(geminiSettings, {}, status);
+    await assert.rejects(callProviderAPI('Polish', 'Draft', config), { message: 'HTTP ' + status });
+    assert.equal(requests.length, 1);
+  }
+});
+
+test('userscript manager timeouts report the local deadline without retrying', async () => {
+  let calls = 0;
+  const { config, callProviderAPI } = await harness(geminiSettings, null, 200, {
+    GM: { async xmlHttpRequest(request) { calls++; request.ontimeout(); } }
+  });
+  await assert.rejects(callProviderAPI('Polish', 'Draft', config), /Polytone stopped waiting after 90 seconds/);
+  assert.equal(calls, 1);
+});
+
+test('fetch timeouts identify the local deadline and do not retry', async () => {
+  const { config, callProviderAPI, testProviderConnection, delays } = await harness(geminiSettings, null, 200, {
+    GM: { xmlHttpRequest: undefined }, AbortController, clearTimeout() {},
+    async fetch(url, { signal }) { signal.throwIfAborted(); }
+  });
+  await assert.rejects(callProviderAPI('Polish', 'Draft', config), /Polytone stopped waiting after 90 seconds/);
+  await assert.rejects(testProviderConnection(config), /Polytone stopped waiting after 30 seconds/);
+  assert.deepEqual(delays, [90_000, 30_000]);
+});
+
+test('a changed destination or draft stops retries', async () => {
+  for (const change of ['destination', 'draft']) {
+    const { config, bindRewrite, requests } = await harness(geminiSettings, {}, 503);
+    const state = { activeInput: {}, config };
+    let draft = 'Draft';
+    const messages = [];
+    const { executeRewrite } = bindRewrite({
+      state,
+      async refreshConfig() {
+        if (!requests.length) return;
+        if (change === 'destination') state.config = { ...config, provider: 'vertex' };
+        else draft = 'New draft';
+      },
+      view: {
+        shadow: {}, btnRun: { addEventListener() {} }, btnUndo: { addEventListener() {} },
+        showToast: message => messages.push(message)
+      },
+      editors: { canReplace: () => true, getElementText: () => draft }
+    }, { menus: { refresh() {} }, isCurrentEditor: () => true, updatePillPosition() {} });
+    await executeRewrite();
+    assert.equal(requests.length, 1);
+    assert.match(messages[0], change === 'destination' ? /Settings changed/ : /draft changed/);
+  }
+});
+
 test('a Gemini outage leaves the draft intact and invites a manual retry', async () => {
   const { config, bindRewrite, requests } = await harness(
     { provider: 'gemini', geminiApiKey: 'test' }, { error: 'private details' }, 503
@@ -277,9 +355,9 @@ test('a Gemini outage leaves the draft intact and invites a manual retry', async
   }, { menus: { refresh() {} }, isCurrentEditor: () => true, updatePillPosition() {} });
 
   await executeRewrite();
-  assert.deepEqual(messages, ['Gemini is temporarily unavailable. Your draft is unchanged. Try Polish again in a minute.']);
+  assert.deepEqual(messages, ['Gemini is temporarily unavailable (503). Your draft is unchanged. Try Polish again in a minute.']);
   assert.equal(edits, 0);
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 3);
   assert.equal(state.processingInput, null);
   assert.equal(btnRun.disabled, false);
   assert.equal(btnRun.textContent, '✨ Polish');
@@ -427,9 +505,9 @@ test('HTTP errors never echo provider response bodies into the UI', async () => 
 test('request errors give practical guidance without exposing response details', async () => {
   for (const [status, guidance] of [
     [0, /connection/], [400, /model name/], [401, /API key/], [402, /billing/],
-    [403, /access/], [404, /model name/], [408, /too long/], [413, /too large/],
-    [429, /usage|account limits/], [500, /temporarily unavailable/], [502, /temporarily unavailable/],
-    [503, /temporarily unavailable/], [504, /temporarily unavailable/], [599, /Try again later/]
+    [403, /access/], [404, /model name/], [408, /request timeout/], [413, /too large/],
+    [429, /usage|account limits/], [500, /internal error/], [502, /bad gateway/],
+    [503, /temporarily unavailable/], [504, /gateway timeout/], [599, /Try again later/]
   ]) {
     const { config, testProviderConnection, requestErrorMessage } = await harness(
       { provider: 'gemini', geminiApiKey: 'secret' }, { error: 'private details' }, status

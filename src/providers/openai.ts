@@ -64,7 +64,7 @@ export async function rewrite(systemPrompt: string, userText: string, cfg: Confi
     ]
   };
 
-  const data = await crossOriginRequest<OpenAIResponse>('POST', url.href, headers, body);
+  const data = await crossOriginRequest<OpenAIResponse>('POST', url.href, headers, body, 'polish');
   const choice = data?.choices?.[0];
   return requireText(choice?.message?.content, 'OpenAI-compatible API', choice?.finish_reason, ['stop']);
 }
