@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/Shawshank01/polytone/issues
 // @updateURL    https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
 // @downloadURL  https://raw.githubusercontent.com/Shawshank01/polytone/main/polytone.user.js
-// @version      0.5.3
+// @version      0.6.0
 // @description  A lightweight script for browsers that translates, fixes grammar, and rewrites text in any web input box with customisable tones with AI APIs.
 // @match        *://*/*
 // @grant        GM.xmlHttpRequest
@@ -88,6 +88,7 @@ var DEFAULT_CONFIG = {
   targetLang: "English",
   activeTone: "natural",
   customTonePrompt: "",
+  alwaysExpanded: false,
   interceptEnter: false
 };
 var TONE_PRESETS = {
@@ -239,6 +240,25 @@ function createStorage() {
     });
     return saved;
   }
+  async function loadPosition() {
+    if (!canPersistConfig) return null;
+    try {
+      const raw = await GM.getValue("polytone.position", null);
+      const pos = typeof raw === "string" ? JSON.parse(raw) : null;
+      if (Number.isFinite(pos?.left) && Number.isFinite(pos?.top)) {
+        return { left: Number(pos.left), top: Number(pos.top) };
+      }
+    } catch {
+    }
+    return null;
+  }
+  function savePosition(position) {
+    if (!canPersistConfig) return Promise.resolve();
+    const saved = pendingSave.then(() => GM.setValue("polytone.position", JSON.stringify(position)));
+    pendingSave = saved.catch(() => {
+    });
+    return saved;
+  }
   async function checkCurrent(snapshot) {
     if (!canPersistConfig) return;
     await pendingSave;
@@ -256,13 +276,13 @@ function createStorage() {
     });
     return saved;
   }
-  return { loadConfig, saveConfig, saveQuickSetting, checkCurrent, flush: () => pendingSave, get canPersist() {
+  return { loadPosition, savePosition, loadConfig, saveConfig, saveQuickSetting, checkCurrent, flush: () => pendingSave, get canPersist() {
     return canPersistConfig;
   } };
 }
 
 // src/ui/styles.css
-var styles_default = ':host {\n  all: initial;\n  position: fixed !important;\n  top: 0 !important;\n  left: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n}\n* { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }\n.dock {\n  position: fixed;\n  inset: auto clamp(8px, 4vw, 24px) 12px;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  direction: ltr;\n  gap: 8px;\n}\n.comment-draft {\n  pointer-events: auto;\n  background: #18181b;\n  border-radius: 12px;\n  padding: 8px;\n  box-shadow: 0 6px 20px #0003;\n}\n.comment-draft button {\n  background: #27272a;\n  color: white;\n  border: 0;\n  border-radius: 8px;\n  padding: 6px 10px;\n  cursor: pointer;\n}\n.comment-draft textarea {\n  display: block;\n  width: min(420px, 80vw);\n  height: min(150px, 35vh);\n  margin-bottom: 8px;\n  padding: 8px;\n  font-size: 16px;\n}\n.pill {\n  position: relative;\n  display: none;\n  align-items: center;\n  flex-wrap: wrap;\n  width: max-content;\n  max-width: 100%;\n  gap: 4px;\n  padding: 4px 6px;\n  background: rgba(24, 24, 27, 0.92);\n  backdrop-filter: blur(12px);\n  -webkit-backdrop-filter: blur(12px);\n  color: #f4f4f5;\n  border: 1px solid rgba(255, 255, 255, 0.14);\n  border-radius: 999px;\n  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);\n  font-size: 12px;\n  pointer-events: auto;\n  user-select: none;\n  touch-action: none;\n}\n.pill.visible { display: flex; }\n.pill.custom-position {\n  position: fixed;\n  max-width: calc(100vw - 16px);\n}\n.pill.dragging {\n  cursor: grabbing;\n}\n.drag-handle {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  color: #71717a;\n  font-size: 13px;\n  line-height: 1;\n  padding: 2px 2px 2px 4px;\n  cursor: grab;\n  touch-action: none;\n}\n.drag-handle:hover {\n  color: #d4d4d8;\n}\n.pill.dragging .drag-handle {\n  cursor: grabbing;\n}\n.pill button {\n  background: transparent;\n  color: #f4f4f5;\n  border: none;\n  outline: none;\n  font-size: 12px;\n  cursor: pointer;\n  border-radius: 999px;\n  padding: 3px 6px;\n}\n.pill button:hover {\n  background: rgba(255, 255, 255, 0.12);\n}\n.pill :focus-visible, .modal-actions :focus-visible {\n  outline: 2px solid #93c5fd;\n  outline-offset: 2px;\n}\n.quick-picker { position: relative; min-width: 0; }\n.quick-trigger { display: flex; align-items: center; gap: 8px; }\n.quick-trigger::after {\n  content: "";\n  width: 5px;\n  height: 5px;\n  border: solid currentColor;\n  border-width: 0 1px 1px 0;\n  transform: rotate(45deg) translateY(-2px);\n}\n.quick-options {\n  position: absolute;\n  z-index: 1;\n  min-width: 100%;\n  width: max-content;\n  max-width: calc(100vw - 16px);\n  overflow: auto;\n  overscroll-behavior: contain;\n  touch-action: pan-y;\n  background: #18181b;\n  border: 1px solid rgba(255, 255, 255, 0.14);\n  border-radius: 10px;\n  padding: 4px;\n  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);\n}\n.pill .quick-options button {\n  display: block;\n  width: 100%;\n  padding: 5px 8px;\n  border-radius: 5px;\n  text-align: left;\n}\n.pill .quick-options button[aria-checked="true"] { font-weight: 700; }\n.pill .quick-options button:focus-visible { outline-offset: -2px; }\n.btn-run {\n  background: #3b82f6 !important;\n  color: #fff !important;\n  font-weight: 600;\n  padding: 3px 10px !important;\n}\n.btn-run:hover { background: #2563eb !important; }\n.btn-run.completed { background: #047857 !important; }\n.btn-run:disabled { opacity: 0.6; cursor: wait; }\n.undo-icon {\n  display: inline-block;\n  transform: scaleY(-1);\n}\n.divider {\n  width: 1px;\n  height: 14px;\n  background: rgba(255, 255, 255, 0.16);\n}\n@media (max-width: 480px) {\n  .pill {\n    flex-wrap: nowrap;\n    gap: 2px;\n  }\n  .pill > * { flex-shrink: 0; }\n  /* Let the labels give up space when Undo appears, keeping both menus usable. */\n  .pill > .quick-picker {\n    flex-shrink: 1;\n    min-width: 46px;\n  }\n  .pill .quick-trigger {\n    display: block;\n    position: relative;\n    max-width: 100%;\n    padding: 3px 16px 3px 4px;\n    overflow: hidden;\n    white-space: nowrap;\n    text-overflow: ellipsis;\n  }\n  .quick-trigger::after {\n    position: absolute;\n    right: 6px;\n    top: calc(50% - 2px);\n  }\n  .pill > .btn-run {\n    max-width: 108px;\n    white-space: nowrap;\n    overflow: hidden;\n    text-overflow: ellipsis;\n  }\n}\n.toast {\n  background: #18181b;\n  color: #fff;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid rgba(255,255,255,0.15);\n  font-size: 13px;\n  box-shadow: 0 10px 25px rgba(0,0,0,0.35);\n  pointer-events: auto;\n  display: none;\n  max-width: min(340px, 100%);\n  line-height: 1.4;\n  overflow-wrap: anywhere;\n}\n.modal-backdrop {\n  position: fixed;\n  inset: 0;\n  background: rgba(0, 0, 0, 0.55);\n  display: none;\n  align-items: center;\n  justify-content: center;\n  pointer-events: auto;\n}\n.modal-backdrop.open { display: flex; }\n.modal {\n  background: #18181b;\n  color: #f4f4f5;\n  width: 420px;\n  max-width: 92vw;\n  max-height: 92%;\n  overflow: auto;\n  border-radius: 14px;\n  border: 1px solid rgba(255,255,255,0.14);\n  padding: 18px 20px;\n  box-shadow: 0 20px 40px rgba(0,0,0,0.5);\n}\n.modal h3 { margin: 0 0 14px; font-size: 15px; font-weight: 600; }\n.modal fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }\n.field { margin-bottom: 11px; }\n.field label { display: block; font-size: 12px; color: #a1a1aa; margin-bottom: 4px; }\n.field input, .field select, .field textarea, .btn-key {\n  width: 100%;\n  background: #27272a;\n  color: #f4f4f5;\n  border: 1px solid #3f3f46;\n  border-radius: 8px;\n  padding: 7px 10px;\n  font-size: 13px;\n  outline: none;\n}\n.field input:focus, .field select:focus, .field textarea:focus {\n  border-color: #3b82f6;\n}\n.btn-key { text-align: left; cursor: pointer; }\n.btn-key:hover, .btn-key:focus-visible { border-color: #3b82f6; }\n.checkbox-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 12px;\n  color: #d4d4d8;\n  margin-top: 6px;\n  cursor: pointer;\n}\n.checkbox-row input { width: auto; }\n.test-status {\n  margin-top: 10px;\n  font-size: 12px;\n  line-height: 1.4;\n  word-break: break-word;\n  display: none;\n}\n.test-status.success { display: block; color: #4ade80; }\n.test-status.error { display: block; color: #f87171; }\n.test-status.info { display: block; color: #a1a1aa; }\n.modal-actions {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 8px;\n  margin-top: 16px;\n}\n.modal-actions button {\n  padding: 7px 14px;\n  border-radius: 8px;\n  border: none;\n  font-size: 13px;\n  cursor: pointer;\n}\n.btn-test {\n  background: #27272a;\n  color: #e4e4e7;\n  border: 1px solid #3f3f46;\n  margin-right: auto;\n}\n.btn-test:hover { background: #3f3f46; }\n.btn-test:disabled { opacity: 0.6; cursor: wait; }\n.btn-cancel { background: #27272a; color: #e4e4e7; }\n.btn-save { background: #3b82f6; color: #fff; font-weight: 600; }\n';
+var styles_default = ':host {\n  all: initial;\n  position: fixed !important;\n  top: 0 !important;\n  left: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n}\n* { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }\n.dock {\n  position: fixed;\n  inset: auto clamp(8px, 4vw, 24px) 12px;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  direction: ltr;\n  gap: 8px;\n}\n.comment-draft {\n  pointer-events: auto;\n  background: #18181b;\n  border-radius: 12px;\n  padding: 8px;\n  box-shadow: 0 6px 20px #0003;\n}\n.comment-draft button {\n  background: #27272a;\n  color: white;\n  border: 0;\n  border-radius: 8px;\n  padding: 6px 10px;\n  cursor: pointer;\n}\n.comment-draft textarea {\n  display: block;\n  width: min(420px, 80vw);\n  height: min(150px, 35vh);\n  margin-bottom: 8px;\n  padding: 8px;\n  font-size: 16px;\n}\n.pill {\n  position: relative;\n  align-self: flex-end;\n  display: none;\n  width: 32px;\n  height: 32px;\n  pointer-events: auto;\n  user-select: none;\n  touch-action: none;\n}\n.pill #launcher {\n  display: grid;\n  place-items: center;\n  width: 32px;\n  height: 32px;\n  padding: 0;\n  background: #18181b;\n  border: 1px solid #ffffff30;\n  box-shadow: 0 3px 10px #0003;\n  font-size: 16px;\n  opacity: .65;\n  transition: opacity .15s;\n}\n#launcher:is(:hover, :focus-visible, [aria-expanded="true"]), .pill:has(.btn-run:is(:disabled, .completed)) #launcher {\n  opacity: 1;\n}\n.pill:has(.btn-run:is(:disabled, .completed)) #launcher span { display: none; }\n.pill:has(.btn-run:disabled) #launcher::after {\n  content: "";\n  width: 14px;\n  height: 14px;\n  border: 2px solid #ffffff55;\n  border-top-color: white;\n  border-radius: 50%;\n  animation: spin .8s linear infinite;\n}\n@keyframes spin { to { transform: rotate(360deg); } }\n.pill:has(.btn-run.completed) #launcher { background: #047857; }\n.pill:has(.btn-run.completed) #launcher::after { content: "✓"; font-weight: bold; }\n.controls {\n  position: absolute;\n  display: none;\n  align-items: center;\n  flex-wrap: wrap;\n  width: max-content;\n  max-width: calc(100vw - 16px);\n  gap: 4px;\n  padding: 4px 6px;\n  background: rgba(24, 24, 27, 0.92);\n  backdrop-filter: blur(12px);\n  -webkit-backdrop-filter: blur(12px);\n  color: #f4f4f5;\n  border: 1px solid rgba(255, 255, 255, 0.14);\n  border-radius: 999px;\n  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);\n  font-size: 12px;\n}\n#launcher[aria-expanded="true"] + .controls {\n  display: flex;\n  animation: expand .14s ease-out;\n}\n@keyframes expand {\n  from { opacity: 0; transform: scale(.94); }\n}\n@media (prefers-reduced-motion: reduce) {\n  .pill #launcher { transition: none; }\n  #launcher[aria-expanded="true"] + .controls,\n  .pill:has(.btn-run:disabled) #launcher::after { animation: none; }\n}\n.pill.visible { display: flex; }\n.pill.custom-position {\n  position: fixed;\n  max-width: calc(100vw - 16px);\n}\n.pill.dragging {\n  cursor: grabbing;\n}\n.drag-handle {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  color: #71717a;\n  font-size: 13px;\n  line-height: 1;\n  padding: 2px 2px 2px 4px;\n  cursor: grab;\n  touch-action: none;\n}\n.drag-handle:hover {\n  color: #d4d4d8;\n}\n.pill.dragging .drag-handle {\n  cursor: grabbing;\n}\n.pill button {\n  background: transparent;\n  color: #f4f4f5;\n  border: none;\n  outline: none;\n  font-size: 12px;\n  cursor: pointer;\n  border-radius: 999px;\n  padding: 3px 6px;\n}\n.pill button:hover {\n  background: rgba(255, 255, 255, 0.12);\n}\n.pill :focus-visible, .modal-actions :focus-visible {\n  outline: 2px solid #93c5fd;\n  outline-offset: 2px;\n}\n.quick-picker { position: relative; min-width: 0; }\n.quick-trigger { display: flex; align-items: center; gap: 8px; }\n.quick-trigger::after {\n  content: "";\n  width: 5px;\n  height: 5px;\n  border: solid currentColor;\n  border-width: 0 1px 1px 0;\n  transform: rotate(45deg) translateY(-2px);\n}\n.quick-options {\n  position: absolute;\n  z-index: 1;\n  min-width: 100%;\n  width: max-content;\n  max-width: calc(100vw - 16px);\n  overflow: auto;\n  overscroll-behavior: contain;\n  touch-action: pan-y;\n  background: #18181b;\n  border: 1px solid rgba(255, 255, 255, 0.14);\n  border-radius: 10px;\n  padding: 4px;\n  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);\n}\n.pill .quick-options button {\n  display: block;\n  width: 100%;\n  padding: 5px 8px;\n  border-radius: 5px;\n  text-align: left;\n}\n.pill .quick-options button[aria-checked="true"] { font-weight: 700; }\n.pill .quick-options button:focus-visible { outline-offset: -2px; }\n.btn-run {\n  background: #3b82f6 !important;\n  color: #fff !important;\n  font-weight: 600;\n  padding: 3px 10px !important;\n}\n.btn-run:hover { background: #2563eb !important; }\n.btn-run.completed { background: #047857 !important; }\n.btn-run:disabled { opacity: 0.6; cursor: wait; }\n.undo-icon {\n  display: inline-block;\n  transform: scaleY(-1);\n}\n.divider {\n  width: 1px;\n  height: 14px;\n  background: rgba(255, 255, 255, 0.16);\n}\n@media (max-width: 480px) {\n  .controls {\n    border-radius: 16px;\n    gap: 2px;\n  }\n  .controls > * { flex-shrink: 0; }\n  /* Let the labels give up space when Undo appears, keeping both menus usable. */\n  .controls > .quick-picker {\n    flex: 1 1 46px;\n    min-width: 46px;\n  }\n  .pill .quick-trigger {\n    display: block;\n    position: relative;\n    max-width: 100%;\n    padding: 3px 16px 3px 4px;\n    overflow: hidden;\n    white-space: nowrap;\n    text-overflow: ellipsis;\n  }\n  .quick-trigger::after {\n    position: absolute;\n    right: 6px;\n    top: calc(50% - 2px);\n  }\n  .controls > .btn-run {\n    max-width: 108px;\n    white-space: nowrap;\n    overflow: hidden;\n    text-overflow: ellipsis;\n  }\n}\n.toast {\n  background: #18181b;\n  color: #fff;\n  padding: 10px 14px;\n  border-radius: 10px;\n  border: 1px solid rgba(255,255,255,0.15);\n  font-size: 13px;\n  box-shadow: 0 10px 25px rgba(0,0,0,0.35);\n  pointer-events: auto;\n  display: none;\n  max-width: min(340px, 100%);\n  line-height: 1.4;\n  overflow-wrap: anywhere;\n}\n.modal-backdrop {\n  position: fixed;\n  inset: 0;\n  background: rgba(0, 0, 0, 0.55);\n  display: none;\n  align-items: center;\n  justify-content: center;\n  pointer-events: auto;\n}\n.modal-backdrop.open { display: flex; }\n.modal {\n  background: #18181b;\n  color: #f4f4f5;\n  width: 420px;\n  max-width: 92vw;\n  max-height: 92%;\n  overflow: auto;\n  border-radius: 14px;\n  border: 1px solid rgba(255,255,255,0.14);\n  padding: 18px 20px;\n  box-shadow: 0 20px 40px rgba(0,0,0,0.5);\n}\n.modal h3 { margin: 0 0 14px; font-size: 15px; font-weight: 600; }\n.modal fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }\n.field { margin-bottom: 11px; }\n.field label { display: block; font-size: 12px; color: #a1a1aa; margin-bottom: 4px; }\n.field input, .field select, .field textarea, .btn-key {\n  width: 100%;\n  background: #27272a;\n  color: #f4f4f5;\n  border: 1px solid #3f3f46;\n  border-radius: 8px;\n  padding: 7px 10px;\n  font-size: 13px;\n  outline: none;\n}\n.field input:focus, .field select:focus, .field textarea:focus {\n  border-color: #3b82f6;\n}\n.btn-key { text-align: left; cursor: pointer; }\n.btn-key:hover, .btn-key:focus-visible { border-color: #3b82f6; }\n.checkbox-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 12px;\n  color: #d4d4d8;\n  margin-top: 6px;\n  cursor: pointer;\n}\n.checkbox-row input { width: auto; }\n.test-status {\n  margin-top: 10px;\n  font-size: 12px;\n  line-height: 1.4;\n  word-break: break-word;\n  display: none;\n}\n.test-status.success { display: block; color: #4ade80; }\n.test-status.error { display: block; color: #f87171; }\n.test-status.info { display: block; color: #a1a1aa; }\n.modal-actions {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 8px;\n  margin-top: 16px;\n}\n.modal-actions button {\n  padding: 7px 14px;\n  border-radius: 8px;\n  border: none;\n  font-size: 13px;\n  cursor: pointer;\n}\n.btn-test {\n  background: #27272a;\n  color: #e4e4e7;\n  border: 1px solid #3f3f46;\n  margin-right: auto;\n}\n.btn-test:hover { background: #3f3f46; }\n.btn-test:disabled { opacity: 0.6; cursor: wait; }\n.btn-cancel { background: #27272a; color: #e4e4e7; }\n.btn-save { background: #3b82f6; color: #fff; font-weight: 600; }\n';
 
 // src/ui/view.ts
 function createView(document2) {
@@ -320,17 +340,29 @@ function createView(document2) {
       uiElement(
         "div",
         { class: "pill", id: "pill" },
-        uiElement("span", { class: "drag-handle", id: "drag-handle", title: "Drag to move (double-click to reset)" }, "⠿"),
-        quickPicker("quick-lang", "Target language"),
-        uiElement("div", { class: "divider" }),
-        quickPicker("quick-tone", "Preset tone"),
-        uiElement("button", { class: "btn-run", id: "btn-run", "aria-live": "polite", type: "button", title: "Transform & Polish (Option+J / Alt+J)" }, "✨ Polish"),
+        uiElement("button", {
+          id: "launcher",
+          type: "button",
+          "aria-label": "Polytone toolbar",
+          "aria-controls": "controls",
+          "aria-expanded": "false",
+          title: "Polytone · Drag to move"
+        }, uiElement("span", { "aria-hidden": "true" }, "✨")),
         uiElement(
-          "button",
-          { id: "btn-undo", type: "button", title: "Undo & Restore Original", "aria-label": "Undo & Restore Original" },
-          uiElement("span", { class: "undo-icon", "aria-hidden": "true" }, "↩︎")
-        ),
-        uiElement("button", { id: "btn-settings", type: "button", title: "API & Advanced Settings" }, "⚙️")
+          "div",
+          { class: "controls", id: "controls" },
+          uiElement("span", { class: "drag-handle", id: "drag-handle", title: "Drag to move (double-click to reset)" }, "⠿"),
+          quickPicker("quick-lang", "Target language"),
+          uiElement("div", { class: "divider" }),
+          quickPicker("quick-tone", "Preset tone"),
+          uiElement("button", { class: "btn-run", id: "btn-run", "aria-live": "polite", type: "button", title: "Transform & Polish (Option+J / Alt+J)" }, "✨ Polish"),
+          uiElement(
+            "button",
+            { id: "btn-undo", type: "button", title: "Undo & Restore Original", "aria-label": "Undo & Restore Original" },
+            uiElement("span", { class: "undo-icon", "aria-hidden": "true" }, "↩︎")
+          ),
+          uiElement("button", { id: "btn-settings", type: "button", title: "API & Advanced Settings" }, "⚙️")
+        )
       )
     ),
     uiElement(
@@ -387,6 +419,12 @@ function createView(document2) {
             uiElement("input", { type: "checkbox", id: "cfg-intercept-enter" }),
             uiElement("span", {}, "Polish with Enter")
           ),
+          uiElement(
+            "label",
+            { class: "checkbox-row" },
+            uiElement("input", { type: "checkbox", id: "cfg-always-expanded" }),
+            uiElement("span", {}, "Always expanded")
+          ),
           uiElement("div", { class: "test-status", id: "test-status", role: "status" }),
           uiElement(
             "div",
@@ -440,6 +478,8 @@ function createView(document2) {
     shadow,
     uiElement,
     control,
+    launcher: control("launcher"),
+    controls: control("controls"),
     pill,
     dragHandle,
     btnRun,
@@ -612,8 +652,9 @@ function createEditors(window2, document2, view) {
 // src/session.ts
 async function createSession(window2, document2) {
   const storage = createStorage();
+  const [config, position] = await Promise.all([storage.loadConfig(), storage.loadPosition()]);
   const state = {
-    config: await storage.loadConfig(),
+    config,
     activeInput: null,
     composingInput: null,
     processingInput: null,
@@ -633,7 +674,7 @@ async function createSession(window2, document2) {
     state.config = latest;
     return storage.canPersist;
   }
-  return { window: window2, document: document2, state, storage, view, editors, refreshConfig };
+  return { window: window2, document: document2, position, state, storage, view, editors, refreshConfig };
 }
 
 // src/ui/viewport.ts
@@ -641,6 +682,23 @@ function visibleBounds(window2) {
   const viewport = window2.visualViewport;
   const top = viewport?.offsetTop ?? 0;
   return { top, bottom: top + (viewport?.height ?? window2.innerHeight) };
+}
+function controlsPosition(anchor, width, height, bounds) {
+  const gap = 4;
+  const leftSpace = anchor.left - bounds.left;
+  const rightSpace = bounds.right - anchor.right;
+  const beside = Math.max(leftSpace, rightSpace) >= width + gap;
+  let left = anchor.left + (anchor.width - width) / 2;
+  let top = anchor.top + (anchor.height - height) / 2;
+  if (beside) {
+    left = leftSpace >= rightSpace ? anchor.left - width - gap : anchor.right + gap;
+  } else {
+    top = anchor.top - bounds.top >= bounds.bottom - anchor.bottom ? anchor.top - height - gap : anchor.bottom + gap;
+  }
+  return {
+    left: Math.max(bounds.left, Math.min(left, bounds.right - width)) - anchor.left,
+    top: Math.max(bounds.top, Math.min(top, bounds.bottom - height)) - anchor.top
+  };
 }
 
 // src/ui/menus.ts
@@ -755,16 +813,69 @@ function createMenus(session, updatePillPosition) {
 // src/ui/toolbar.ts
 function createToolbar(session) {
   const { document: document2, state, view, editors } = session;
-  const { uiWindow, uiDocument, localFrame, frameChain, host, shadow, pill, dragHandle, dock, modalBackdrop } = view;
+  const { uiWindow, uiDocument, localFrame, frameChain, host, shadow, pill, launcher, controls, dragHandle, dock, modalBackdrop } = view;
   const { isEditableElement, getFocusedEditor } = editors;
   const menus = createMenus(session, updatePillPosition);
   const { closeQuickMenu, positionQuickMenu } = menus;
   let positionFrame = null;
-  let customPillPos = null;
+  let customPillPos = localFrame ? null : session.position;
+  let timer;
+  let expanded = false;
+  let hovering = false;
+  let dragged = false;
+  function syncExpansion() {
+    launcher.setAttribute("aria-expanded", String(expanded || state.config.alwaysExpanded));
+  }
+  function expand() {
+    uiWindow.clearTimeout(timer);
+    expanded = true;
+    updatePillPosition();
+  }
+  function collapse() {
+    uiWindow.clearTimeout(timer);
+    closeQuickMenu();
+    expanded = false;
+    syncExpansion();
+  }
+  function scheduleCollapse() {
+    uiWindow.clearTimeout(timer);
+    timer = uiWindow.setTimeout(() => {
+      if (!hovering && !menus.openQuickMenu && !pill.contains(shadow.activeElement) && !pill.classList.contains("dragging")) collapse();
+    }, 400);
+  }
+  pill.addEventListener("pointerenter", (event) => {
+    if (event.pointerType === "touch") return;
+    hovering = true;
+    uiWindow.clearTimeout(timer);
+    if (!expanded) timer = uiWindow.setTimeout(expand, 100);
+  });
+  pill.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "touch") return;
+    hovering = false;
+    scheduleCollapse();
+  });
+  pill.addEventListener("focusin", expand);
+  pill.addEventListener("focusout", scheduleCollapse);
+  launcher.addEventListener("click", (event) => {
+    if (dragged && event.detail) return;
+    expand();
+  });
+  pill.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || menus.openQuickMenu) return;
+    event.preventDefault();
+    event.stopPropagation();
+    state.activeInput?.focus();
+    collapse();
+  });
+  function savePosition() {
+    if (localFrame) return;
+    session.storage.savePosition(customPillPos).catch(() => view.showToast("Could not save toolbar position."));
+  }
   function hidePill() {
     if (state.composingInput === state.activeInput) state.composingInput = null;
     state.activeInput = null;
-    closeQuickMenu();
+    hovering = false;
+    collapse();
     pill.classList.remove("visible");
     if (uiDocument !== document2) {
       host.remove();
@@ -795,15 +906,29 @@ function createToolbar(session) {
     container.appendChild(host);
     if (usePopover) host.showPopover();
   }
+  function availableSpace() {
+    const { top, bottom } = visibleBounds(uiWindow);
+    const left = uiWindow.visualViewport?.offsetLeft ?? 0;
+    const width = uiWindow.visualViewport?.width ?? uiWindow.innerWidth;
+    return { top: top + 8, bottom: bottom - 8, left: left + 8, right: left + width - 8 };
+  }
+  function positionControls() {
+    if (launcher.getAttribute("aria-expanded") !== "true") return;
+    const bounds = availableSpace();
+    controls.style.maxWidth = `${Math.max(0, bounds.right - bounds.left)}px`;
+    const anchor = launcher.getBoundingClientRect();
+    const { left, top } = controlsPosition(anchor, controls.offsetWidth, controls.offsetHeight, bounds);
+    controls.style.left = `${left}px`;
+    controls.style.top = `${top}px`;
+    controls.style.transformOrigin = `${anchor.width / 2 - left}px ${anchor.height / 2 - top}px`;
+    positionQuickMenu();
+  }
   function positionDraggedPill(left, top) {
     pill.classList.add("custom-position");
     const { width, height } = pill.getBoundingClientRect();
-    const maxLeft = Math.max(8, uiWindow.innerWidth - width - 8);
-    const bounds = visibleBounds(uiWindow);
-    const minTop = bounds.top + 8;
-    const maxTop = Math.max(minTop, bounds.bottom - height - 8);
-    const nextLeft = Math.min(maxLeft, Math.max(8, left));
-    const nextTop = Math.min(maxTop, Math.max(minTop, top));
+    const bounds = availableSpace();
+    const nextLeft = Math.max(bounds.left, Math.min(left, bounds.right - width));
+    const nextTop = Math.max(bounds.top, Math.min(top, bounds.bottom - height));
     pill.style.left = `${nextLeft}px`;
     pill.style.top = `${nextTop}px`;
     return { left: nextLeft, top: nextTop };
@@ -822,6 +947,7 @@ function createToolbar(session) {
     }
     mountToolbar(state.activeInput);
     pill.classList.add("visible");
+    syncExpansion();
     if (localFrame) {
       const offset = frameChain.reduce((y, frame) => y + frame.getBoundingClientRect().top + frame.clientTop, 0);
       const bottom = Math.max(12, uiWindow.innerHeight - offset - rect.bottom - pill.offsetHeight - 8);
@@ -830,12 +956,14 @@ function createToolbar(session) {
       modalBackdrop.style.height = `${height}px`;
       modalBackdrop.style.top = `${Math.max(0, Math.min(offset + rect.top, uiWindow.innerHeight - height))}px`;
     } else if (uiWindow.visualViewport) {
+      const viewport = uiWindow.visualViewport;
+      dock.style.right = `max(clamp(8px, 4vw, 24px), 100% - ${viewport.offsetLeft + viewport.width}px + 8px)`;
       dock.style.bottom = `max(12px, 100% - ${visibleBounds(uiWindow).bottom}px + 12px)`;
     }
     if (customPillPos) {
       positionDraggedPill(customPillPos.left, customPillPos.top);
     }
-    positionQuickMenu();
+    positionControls();
   }
   function schedulePositionUpdate() {
     if (!state.activeInput || positionFrame !== null) return;
@@ -844,32 +972,43 @@ function createToolbar(session) {
       updatePillPosition();
     });
   }
+  if (uiWindow.ResizeObserver) {
+    new uiWindow.ResizeObserver(positionControls).observe(controls);
+  }
   pill.addEventListener("mousedown", (e) => e.preventDefault());
   pill.addEventListener("click", (e) => {
     if (!e.target.closest(".quick-picker")) closeQuickMenu();
   }, true);
   pill.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || !e.isPrimary || pill.classList.contains("dragging")) return;
-    if (e.target.closest("button, .quick-options")) return;
+    if (e.target.closest("button:not(#launcher), .quick-options")) return;
+    dragged = false;
+    uiWindow.clearTimeout(timer);
     closeQuickMenu();
     const pillRect = pill.getBoundingClientRect();
     const startX = e.clientX;
     const startY = e.clientY;
     const originLeft = pillRect.left;
     const originTop = pillRect.top;
-    let moved = false;
     pill.classList.add("dragging");
     const onPointerMove = (moveEvent) => {
       if (moveEvent.pointerId !== e.pointerId) return;
       const dx = moveEvent.clientX - startX;
       const dy = moveEvent.clientY - startY;
-      if (!moved && Math.hypot(dx, dy) < 3) return;
-      moved = true;
+      if (!dragged && Math.hypot(dx, dy) < 3) return;
+      if (!dragged) pill.setPointerCapture?.(e.pointerId);
+      dragged = true;
       customPillPos = positionDraggedPill(originLeft + dx, originTop + dy);
+      positionControls();
     };
     const stopDragging = (endEvent) => {
       if (endEvent.pointerId !== e.pointerId) return;
       pill.classList.remove("dragging");
+      if (dragged) {
+        savePosition();
+        if (hovering && endEvent.pointerType === "mouse") expand();
+        else scheduleCollapse();
+      }
       uiWindow.removeEventListener("pointermove", onPointerMove, true);
       uiWindow.removeEventListener("pointerup", stopDragging, true);
       uiWindow.removeEventListener("pointercancel", stopDragging, true);
@@ -878,15 +1017,19 @@ function createToolbar(session) {
     uiWindow.addEventListener("pointerup", stopDragging, true);
     uiWindow.addEventListener("pointercancel", stopDragging, true);
   });
-  dragHandle.addEventListener("dblclick", () => {
+  function resetPosition() {
     customPillPos = null;
     pill.classList.remove("custom-position");
     pill.style.removeProperty("left");
     pill.style.removeProperty("top");
+    savePosition();
     updatePillPosition();
-  });
+  }
+  dragHandle.addEventListener("dblclick", resetPosition);
+  launcher.addEventListener("dblclick", resetPosition);
   return {
     menus,
+    collapse,
     hidePill,
     frameIsActive,
     isCurrentEditor,
@@ -1304,9 +1447,11 @@ Input is visible. Leave blank to remove the key, or cancel to keep it.`
     control("cfg-vertex-model").value = state.config.vertexModel;
     control("cfg-openai-model").value = state.config.openaiModel;
     control("cfg-custom-prompt").value = state.config.customTonePrompt;
+    control("cfg-always-expanded").checked = state.config.alwaysExpanded;
     control("cfg-intercept-enter").checked = state.config.interceptEnter;
     invalidateTestStatus();
     toggleProviderFields();
+    toolbar.collapse();
     modalBackdrop.classList.add("open");
     cfgProvider.focus();
   });
@@ -1322,6 +1467,7 @@ Input is visible. Leave blank to remove the key, or cancel to keep it.`
       openaiBaseUrl: baseUrl.value.trim() || DEFAULT_CONFIG.openaiBaseUrl,
       openaiModel: control("cfg-openai-model").value.trim() || DEFAULT_CONFIG.openaiModel,
       customTonePrompt: control("cfg-custom-prompt").value,
+      alwaysExpanded: control("cfg-always-expanded").checked,
       interceptEnter: control("cfg-intercept-enter").checked
     };
   }
@@ -1596,7 +1742,7 @@ function bindEvents(session, toolbar, settings, rewrite4) {
     (e) => {
       const path = e.composedPath();
       if (path.includes(host)) return;
-      closeQuickMenu();
+      toolbar.collapse();
       if (state.activeInput && !path.includes(state.activeInput)) scheduleFocusCheck();
     },
     true
@@ -1657,6 +1803,7 @@ function bindEvents(session, toolbar, settings, rewrite4) {
     if (document2.hidden || modalBackdrop.classList.contains("open")) return;
     await session.refreshConfig();
     menus.refresh();
+    schedulePositionUpdate();
   }
   window2.addEventListener("focus", refreshSettings);
   document2.addEventListener("visibilitychange", refreshSettings);

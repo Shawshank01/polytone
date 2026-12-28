@@ -52,15 +52,21 @@ export function createView(document: Document) {
     uiElement('div', { class: 'dock' },
       uiElement('div', { class: 'toast', id: 'toast', role: 'status' }),
       uiElement('div', { class: 'pill', id: 'pill' },
-        uiElement('span', { class: 'drag-handle', id: 'drag-handle', title: 'Drag to move (double-click to reset)' }, '⠿'),
-        quickPicker('quick-lang', 'Target language'),
-        uiElement('div', { class: 'divider' }),
-        quickPicker('quick-tone', 'Preset tone'),
-        uiElement('button', { class: 'btn-run', id: 'btn-run', 'aria-live': 'polite', type: 'button', title: 'Transform & Polish (Option+J / Alt+J)' }, '✨ Polish'),
-        uiElement('button', { id: 'btn-undo', type: 'button', title: 'Undo & Restore Original', 'aria-label': 'Undo & Restore Original' },
-          uiElement('span', { class: 'undo-icon', 'aria-hidden': 'true' }, '↩︎')
-        ),
-        uiElement('button', { id: 'btn-settings', type: 'button', title: 'API & Advanced Settings' }, '⚙️')
+        uiElement('button', {
+          id: 'launcher', type: 'button', 'aria-label': 'Polytone toolbar',
+          'aria-controls': 'controls', 'aria-expanded': 'false', title: 'Polytone · Drag to move'
+        }, uiElement('span', { 'aria-hidden': 'true' }, '✨')),
+        uiElement('div', { class: 'controls', id: 'controls' },
+          uiElement('span', { class: 'drag-handle', id: 'drag-handle', title: 'Drag to move (double-click to reset)' }, '⠿'),
+          quickPicker('quick-lang', 'Target language'),
+          uiElement('div', { class: 'divider' }),
+          quickPicker('quick-tone', 'Preset tone'),
+          uiElement('button', { class: 'btn-run', id: 'btn-run', 'aria-live': 'polite', type: 'button', title: 'Transform & Polish (Option+J / Alt+J)' }, '✨ Polish'),
+          uiElement('button', { id: 'btn-undo', type: 'button', title: 'Undo & Restore Original', 'aria-label': 'Undo & Restore Original' },
+            uiElement('span', { class: 'undo-icon', 'aria-hidden': 'true' }, '↩︎')
+          ),
+          uiElement('button', { id: 'btn-settings', type: 'button', title: 'API & Advanced Settings' }, '⚙️')
+        )
       )
     ),
     uiElement('div', { class: 'modal-backdrop', id: 'modal-backdrop' },
@@ -97,6 +103,10 @@ export function createView(document: Document) {
           uiElement('label', { class: 'checkbox-row' },
             uiElement('input', { type: 'checkbox', id: 'cfg-intercept-enter' }),
             uiElement('span', {}, 'Polish with Enter')
+          ),
+          uiElement('label', { class: 'checkbox-row' },
+            uiElement('input', { type: 'checkbox', id: 'cfg-always-expanded' }),
+            uiElement('span', {}, 'Always expanded')
           ),
           uiElement('div', { class: 'test-status', id: 'test-status', role: 'status' }),
           uiElement('div', { class: 'modal-actions' },
@@ -147,6 +157,7 @@ export function createView(document: Document) {
 
   return {
     uiDocument, uiWindow, localFrame, frameChain, host, shadow, uiElement, control,
+    launcher: control<HTMLButtonElement>('launcher'), controls: control('controls'),
     pill, dragHandle, btnRun, btnUndo, btnSettings, dock, modalBackdrop, showToast
   };
 }

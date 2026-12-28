@@ -14,8 +14,9 @@ interface EditorState {
 // Mutable state belongs to the source document, even when the toolbar lives in a parent.
 export async function createSession(window: Window & typeof globalThis, document: Document) {
   const storage = createStorage();
+  const [config, position] = await Promise.all([storage.loadConfig(), storage.loadPosition()]);
   const state: EditorState = {
-    config: await storage.loadConfig(),
+    config,
     activeInput: null,
     composingInput: null,
     processingInput: null,
@@ -35,7 +36,7 @@ export async function createSession(window: Window & typeof globalThis, document
     state.config = latest;
     return storage.canPersist;
   }
-  return { window, document, state, storage, view, editors, refreshConfig };
+  return { window, document, position, state, storage, view, editors, refreshConfig };
 }
 
 export type Session = Awaited<ReturnType<typeof createSession>>;

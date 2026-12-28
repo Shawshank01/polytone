@@ -31,6 +31,7 @@ const { outputFiles } = await build({
       export { createEditors, isSensitiveField } from './src/editors';
       export { requestErrorMessage } from './src/ui/request-error';
       export { bindRewrite } from './src/rewrite';
+      export { controlsPosition } from './src/ui/viewport';
       export { createStorage } from './src/storage';
       export { callProviderAPI, testProviderConnection } from './src/providers';
       export { buildSystemPrompt } from './src/prompt';
@@ -68,6 +69,34 @@ async function harness(settings, response, status = 200, overrides = {}) {
   const storage = context.modules.createStorage();
   return { ...context.modules, storage, requests, delays, config: await storage.loadConfig() };
 }
+
+test('the circle starts collapsed and saves its position independently of settings', async () => {
+  const { config, storage } = await harness({});
+  assert.equal(config.alwaysExpanded, false);
+  assert.equal(await storage.loadPosition(), null);
+  const position = { left: 22, top: 105 };
+  await storage.savePosition(position);
+  await storage.saveConfig({ ...config, alwaysExpanded: true });
+  assert.equal((await storage.loadConfig()).alwaysExpanded, true);
+  assert.deepEqual({ ...await storage.loadPosition() }, position);
+  await storage.savePosition(null);
+  assert.equal(await storage.loadPosition(), null);
+});
+
+test('toolbar opens into available space without covering the circle', async () => {
+  const { controlsPosition } = await harness({});
+  for (const [width, height, x, y, direction] of [
+    [360, 36, 8, 8, 'right'], [360, 36, 760, 560, 'left'],
+    [784, 64, 380, 8, 'below'], [784, 64, 760, 560, 'above']
+  ]) {
+    const anchor = { left: x, top: y, right: x + 32, bottom: y + 32, width: 32, height: 32 };
+    const { left, top } = controlsPosition(anchor, width, height, { left: 8, right: 792, top: 8, bottom: 592 });
+    assert.ok(x + left >= 8 && x + left + width <= 792);
+    assert.ok(y + top >= 8 && y + top + height <= 592);
+    assert.equal(left >= 32 ? 'right' : left + width <= 0 ? 'left' :
+      top >= 32 ? 'below' : top + height <= 0 ? 'above' : 'overlap', direction);
+  }
+});
 
 test('existing settings survive migration and invalid fields fall back individually', async () => {
   const { config } = await harness({

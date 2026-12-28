@@ -41,11 +41,50 @@
 }
 .pill {
   position: relative;
+  align-self: flex-end;
+  display: none;
+  width: 32px;
+  height: 32px;
+  pointer-events: auto;
+  user-select: none;
+  touch-action: none;
+}
+.pill #launcher {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: #18181b;
+  border: 1px solid #ffffff30;
+  box-shadow: 0 3px 10px #0003;
+  font-size: 16px;
+  opacity: .65;
+  transition: opacity .15s;
+}
+#launcher:is(:hover, :focus-visible, [aria-expanded="true"]), .pill:has(.btn-run:is(:disabled, .completed)) #launcher {
+  opacity: 1;
+}
+.pill:has(.btn-run:is(:disabled, .completed)) #launcher span { display: none; }
+.pill:has(.btn-run:disabled) #launcher::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2px solid #ffffff55;
+  border-top-color: white;
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.pill:has(.btn-run.completed) #launcher { background: #047857; }
+.pill:has(.btn-run.completed) #launcher::after { content: "✓"; font-weight: bold; }
+.controls {
+  position: absolute;
   display: none;
   align-items: center;
   flex-wrap: wrap;
   width: max-content;
-  max-width: 100%;
+  max-width: calc(100vw - 16px);
   gap: 4px;
   padding: 4px 6px;
   background: rgba(24, 24, 27, 0.92);
@@ -56,9 +95,18 @@
   border-radius: 999px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
   font-size: 12px;
-  pointer-events: auto;
-  user-select: none;
-  touch-action: none;
+}
+#launcher[aria-expanded="true"] + .controls {
+  display: flex;
+  animation: expand .14s ease-out;
+}
+@keyframes expand {
+  from { opacity: 0; transform: scale(.94); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill #launcher { transition: none; }
+  #launcher[aria-expanded="true"] + .controls,
+  .pill:has(.btn-run:disabled) #launcher::after { animation: none; }
 }
 .pill.visible { display: flex; }
 .pill.custom-position {
@@ -155,14 +203,14 @@
   background: rgba(255, 255, 255, 0.16);
 }
 @media (max-width: 480px) {
-  .pill {
-    flex-wrap: nowrap;
+  .controls {
+    border-radius: 16px;
     gap: 2px;
   }
-  .pill > * { flex-shrink: 0; }
+  .controls > * { flex-shrink: 0; }
   /* Let the labels give up space when Undo appears, keeping both menus usable. */
-  .pill > .quick-picker {
-    flex-shrink: 1;
+  .controls > .quick-picker {
+    flex: 1 1 46px;
     min-width: 46px;
   }
   .pill .quick-trigger {
@@ -179,7 +227,7 @@
     right: 6px;
     top: calc(50% - 2px);
   }
-  .pill > .btn-run {
+  .controls > .btn-run {
     max-width: 108px;
     white-space: nowrap;
     overflow: hidden;

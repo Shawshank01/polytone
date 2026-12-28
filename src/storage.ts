@@ -49,6 +49,25 @@ export function createStorage() {
     return saved;
   }
 
+  async function loadPosition() {
+    if (!canPersistConfig) return null;
+    try {
+      const raw = await GM.getValue('polytone.position', null);
+      const pos = typeof raw === 'string' ? JSON.parse(raw) : null;
+      if (Number.isFinite(pos?.left) && Number.isFinite(pos?.top)) {
+        return { left: Number(pos.left), top: Number(pos.top) };
+      }
+    } catch { /* A missing position should never prevent editing. */ }
+    return null;
+  }
+
+  function savePosition(position: { left: number; top: number } | null) {
+    if (!canPersistConfig) return Promise.resolve();
+    const saved = pendingSave.then(() => GM.setValue('polytone.position', JSON.stringify(position)));
+    pendingSave = saved.catch(() => {});
+    return saved;
+  }
+
   async function checkCurrent(snapshot: Config) {
     if (!canPersistConfig) return;
     await pendingSave;
@@ -68,5 +87,5 @@ export function createStorage() {
     return saved;
   }
 
-  return { loadConfig, saveConfig, saveQuickSetting, checkCurrent, flush: () => pendingSave, get canPersist() { return canPersistConfig; } };
+  return { loadPosition, savePosition, loadConfig, saveConfig, saveQuickSetting, checkCurrent, flush: () => pendingSave, get canPersist() { return canPersistConfig; } };
 }

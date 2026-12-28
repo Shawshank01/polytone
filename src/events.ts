@@ -29,7 +29,7 @@ export function bindEvents(session: Session, toolbar: Toolbar,
     (e) => {
       const path = e.composedPath();
       if (path.includes(host)) return;
-      closeQuickMenu();
+      toolbar.collapse();
       if (state.activeInput && !path.includes(state.activeInput)) scheduleFocusCheck();
     },
     true
@@ -100,6 +100,7 @@ export function bindEvents(session: Session, toolbar: Toolbar,
     if (document.hidden || modalBackdrop.classList.contains('open')) return;
     await session.refreshConfig();
     menus.refresh();
+    schedulePositionUpdate();
   }
   window.addEventListener('focus', refreshSettings);
   document.addEventListener('visibilitychange', refreshSettings);

@@ -101,9 +101,11 @@ export function bindSettings(session: Session, toolbar: Toolbar) {
     control<HTMLInputElement>('cfg-vertex-model').value = state.config.vertexModel;
     control<HTMLInputElement>('cfg-openai-model').value = state.config.openaiModel;
     control<HTMLTextAreaElement>('cfg-custom-prompt').value = state.config.customTonePrompt;
+    control<HTMLInputElement>('cfg-always-expanded').checked = state.config.alwaysExpanded;
     control<HTMLInputElement>('cfg-intercept-enter').checked = state.config.interceptEnter;
     invalidateTestStatus();
     toggleProviderFields();
+    toolbar.collapse();
     modalBackdrop.classList.add('open');
     cfgProvider.focus();
   });
@@ -120,6 +122,7 @@ export function bindSettings(session: Session, toolbar: Toolbar) {
       openaiBaseUrl: baseUrl.value.trim() || DEFAULT_CONFIG.openaiBaseUrl,
       openaiModel: control<HTMLInputElement>('cfg-openai-model').value.trim() || DEFAULT_CONFIG.openaiModel,
       customTonePrompt: control<HTMLTextAreaElement>('cfg-custom-prompt').value,
+      alwaysExpanded: control<HTMLInputElement>('cfg-always-expanded').checked,
       interceptEnter: control<HTMLInputElement>('cfg-intercept-enter').checked
     };
   }

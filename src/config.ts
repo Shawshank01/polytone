@@ -19,6 +19,7 @@ export const DEFAULT_CONFIG = {
   targetLang: 'English',
   activeTone: 'natural' as const,
   customTonePrompt: '',
+  alwaysExpanded: false,
   interceptEnter: false
 };
 

@@ -1,20 +1,81 @@
 import type { Session } from '../session';
 import type { Editor } from '../editors';
 import { createMenus } from './menus';
-import { visibleBounds } from './viewport';
+import { controlsPosition, visibleBounds } from './viewport';
 
 export function createToolbar(session: Session) {
   const { document, state, view, editors } = session;
-  const { uiWindow, uiDocument, localFrame, frameChain, host, shadow, pill, dragHandle, dock, modalBackdrop } = view;
+  const { uiWindow, uiDocument, localFrame, frameChain, host, shadow, pill, launcher, controls, dragHandle, dock, modalBackdrop } = view;
   const { isEditableElement, getFocusedEditor } = editors;
   const menus = createMenus(session, updatePillPosition);
   const { closeQuickMenu, positionQuickMenu } = menus;
   let positionFrame: number | null = null;
-  let customPillPos: {left: number; top: number} | null = null;
+  let customPillPos = localFrame ? null : session.position;
+  let timer: number | undefined;
+  let expanded = false;
+  let hovering = false;
+  let dragged = false;
+
+  function syncExpansion() {
+    launcher.setAttribute('aria-expanded', String(expanded || state.config.alwaysExpanded));
+  }
+
+  function expand() {
+    uiWindow.clearTimeout(timer);
+    expanded = true;
+    updatePillPosition();
+  }
+
+  function collapse() {
+    uiWindow.clearTimeout(timer);
+    closeQuickMenu();
+    expanded = false;
+    syncExpansion();
+  }
+
+  function scheduleCollapse() {
+    uiWindow.clearTimeout(timer);
+    timer = uiWindow.setTimeout(() => {
+      if (!hovering && !menus.openQuickMenu && !pill.contains(shadow.activeElement) &&
+          !pill.classList.contains('dragging')) collapse();
+    }, 400);
+  }
+
+  pill.addEventListener('pointerenter', event => {
+    if (event.pointerType === 'touch') return;
+    hovering = true;
+    uiWindow.clearTimeout(timer);
+    if (!expanded) timer = uiWindow.setTimeout(expand, 100);
+  });
+  pill.addEventListener('pointerleave', event => {
+    if (event.pointerType === 'touch') return;
+    hovering = false;
+    scheduleCollapse();
+  });
+  pill.addEventListener('focusin', expand);
+  pill.addEventListener('focusout', scheduleCollapse);
+  launcher.addEventListener('click', event => {
+    if (dragged && event.detail) return;
+    expand();
+  });
+  pill.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || menus.openQuickMenu) return;
+    event.preventDefault();
+    event.stopPropagation();
+    state.activeInput?.focus();
+    collapse();
+  });
+
+  function savePosition() {
+    if (localFrame) return;
+    session.storage.savePosition(customPillPos).catch(() => view.showToast('Could not save toolbar position.'));
+  }
+
   function hidePill() {
     if (state.composingInput === state.activeInput) state.composingInput = null;
     state.activeInput = null;
-    closeQuickMenu();
+    hovering = false;
+    collapse();
     pill.classList.remove('visible');
     if (uiDocument !== document) {
       host.remove();
@@ -55,15 +116,31 @@ export function createToolbar(session: Session) {
     if (usePopover) host.showPopover();
   }
 
+  function availableSpace() {
+    const { top, bottom } = visibleBounds(uiWindow);
+    const left = uiWindow.visualViewport?.offsetLeft ?? 0;
+    const width = uiWindow.visualViewport?.width ?? uiWindow.innerWidth;
+    return { top: top + 8, bottom: bottom - 8, left: left + 8, right: left + width - 8 };
+  }
+
+  function positionControls() {
+    if (launcher.getAttribute('aria-expanded') !== 'true') return;
+    const bounds = availableSpace();
+    controls.style.maxWidth = `${Math.max(0, bounds.right - bounds.left)}px`;
+    const anchor = launcher.getBoundingClientRect();
+    const { left, top } = controlsPosition(anchor, controls.offsetWidth, controls.offsetHeight, bounds);
+    controls.style.left = `${left}px`;
+    controls.style.top = `${top}px`;
+    controls.style.transformOrigin = `${anchor.width / 2 - left}px ${anchor.height / 2 - top}px`;
+    positionQuickMenu();
+  }
+
   function positionDraggedPill(left: number, top: number) {
     pill.classList.add('custom-position');
     const { width, height } = pill.getBoundingClientRect();
-    const maxLeft = Math.max(8, uiWindow.innerWidth - width - 8);
-    const bounds = visibleBounds(uiWindow);
-    const minTop = bounds.top + 8;
-    const maxTop = Math.max(minTop, bounds.bottom - height - 8);
-    const nextLeft = Math.min(maxLeft, Math.max(8, left));
-    const nextTop = Math.min(maxTop, Math.max(minTop, top));
+    const bounds = availableSpace();
+    const nextLeft = Math.max(bounds.left, Math.min(left, bounds.right - width));
+    const nextTop = Math.max(bounds.top, Math.min(top, bounds.bottom - height));
     pill.style.left = `${nextLeft}px`;
     pill.style.top = `${nextTop}px`;
     return { left: nextLeft, top: nextTop };
@@ -83,6 +160,7 @@ export function createToolbar(session: Session) {
     }
     mountToolbar(state.activeInput);
     pill.classList.add('visible');
+    syncExpansion();
     if (localFrame) {
       // Embedded comment threads can extend far below the visible article.
       // Keep the controls next to the draft even when the parent is inaccessible.
@@ -93,13 +171,15 @@ export function createToolbar(session: Session) {
       modalBackdrop.style.height = `${height}px`;
       modalBackdrop.style.top = `${Math.max(0, Math.min(offset + rect.top, uiWindow.innerHeight - height))}px`;
     } else if (uiWindow.visualViewport) {
+      const viewport = uiWindow.visualViewport;
+      dock.style.right = `max(clamp(8px, 4vw, 24px), 100% - ${viewport.offsetLeft + viewport.width}px + 8px)`;
       // Resolve 100% against the fixed containing block, even if innerHeight changes.
       dock.style.bottom = `max(12px, 100% - ${visibleBounds(uiWindow).bottom}px + 12px)`;
     }
     if (customPillPos) {
       positionDraggedPill(customPillPos.left, customPillPos.top);
     }
-    positionQuickMenu();
+    positionControls();
   }
 
   function schedulePositionUpdate() {
@@ -110,6 +190,11 @@ export function createToolbar(session: Session) {
     });
   }
 
+  // Labels can change width during retries and completion feedback.
+  if (uiWindow.ResizeObserver) {
+    new uiWindow.ResizeObserver(positionControls).observe(controls);
+  }
+
   pill.addEventListener('mousedown', (e) => e.preventDefault());
   pill.addEventListener('click', (e) => {
     if (!(e.target as Element).closest('.quick-picker')) closeQuickMenu();
@@ -118,7 +203,9 @@ export function createToolbar(session: Session) {
   // Dragging support via drag handle or non-control pill area
   pill.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !e.isPrimary || pill.classList.contains('dragging')) return;
-    if ((e.target as Element).closest('button, .quick-options')) return;
+    if ((e.target as Element).closest('button:not(#launcher), .quick-options')) return;
+    dragged = false;
+    uiWindow.clearTimeout(timer);
     closeQuickMenu();
 
     const pillRect = pill.getBoundingClientRect();
@@ -126,7 +213,6 @@ export function createToolbar(session: Session) {
     const startY = e.clientY;
     const originLeft = pillRect.left;
     const originTop = pillRect.top;
-    let moved = false;
 
     pill.classList.add('dragging');
 
@@ -134,15 +220,22 @@ export function createToolbar(session: Session) {
       if (moveEvent.pointerId !== e.pointerId) return;
       const dx = moveEvent.clientX - startX;
       const dy = moveEvent.clientY - startY;
-      if (!moved && Math.hypot(dx, dy) < 3) return;
-      moved = true;
+      if (!dragged && Math.hypot(dx, dy) < 3) return;
+      if (!dragged) pill.setPointerCapture?.(e.pointerId);
+      dragged = true;
 
       customPillPos = positionDraggedPill(originLeft + dx, originTop + dy);
+      positionControls();
     };
 
     const stopDragging = (endEvent: PointerEvent) => {
       if (endEvent.pointerId !== e.pointerId) return;
       pill.classList.remove('dragging');
+      if (dragged) {
+        savePosition();
+        if (hovering && endEvent.pointerType === 'mouse') expand();
+        else scheduleCollapse();
+      }
       uiWindow.removeEventListener('pointermove', onPointerMove, true);
       uiWindow.removeEventListener('pointerup', stopDragging, true);
       uiWindow.removeEventListener('pointercancel', stopDragging, true);
@@ -153,16 +246,19 @@ export function createToolbar(session: Session) {
     uiWindow.addEventListener('pointercancel', stopDragging, true);
   });
 
-  dragHandle.addEventListener('dblclick', () => {
+  function resetPosition() {
     customPillPos = null;
     pill.classList.remove('custom-position');
     pill.style.removeProperty('left');
     pill.style.removeProperty('top');
+    savePosition();
     updatePillPosition();
-  });
+  }
+  dragHandle.addEventListener('dblclick', resetPosition);
+  launcher.addEventListener('dblclick', resetPosition);
 
   return {
-    menus, hidePill, frameIsActive, isCurrentEditor, mountToolbar, updatePillPosition, schedulePositionUpdate
+    menus, collapse, hidePill, frameIsActive, isCurrentEditor, mountToolbar, updatePillPosition, schedulePositionUpdate
   };
 }
 
